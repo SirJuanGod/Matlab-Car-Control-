@@ -5,11 +5,11 @@
 * **Lazo 1 - Actuador Controlado (Ventilador + L298N 24V):** [[especificaciones_ventilador]]
 * **Lazo 1 - Planta Pasiva y Sensor (ESP32 ADC Directo 0-1.65V):** [[especificaciones_compuerta]]
 * **Lazo 2 - Plataforma Móvil (IMU Odometría, Inicio 10cm):** [[especificaciones_carro]]
-* **Estrategias de Control (LQR+I y Control PID del Carro):** [[estrategias_control]]
+* **Estrategias de Control (tres PID en cascada):** [[estrategias_control]]
 
 ## 1. Descripción General de la Arquitectura
 
-El proyecto está concebido como un **controlador SIMO** (entrada: ángulo $\theta$ del potenciómetro; salidas: PWM del ventilador y distancia $d_{ref}$ del carro):
+El proyecto tiene una sola variable medida (ángulo $\theta$ del potenciómetro) y dos actuadores (PWM del ventilador y distancia $d_{ref}$ del carro). Se controla con **tres PID en cascada** (ver [[estrategias_control]], sección 2):
 
 1. **Lazo 1: Control Angular de la Compuerta (Lazo Principal):**
    * **Objetivo:** Regular con alta precisión el ángulo $\theta(t) \in [0^\circ, 90^\circ]$ de la compuerta.
@@ -20,13 +20,13 @@ El proyecto está concebido como un **controlador SIMO** (entrada: ángulo $\the
      * $0.825\text{ V} \Longleftrightarrow 45^\circ$
      * $1.65\text{ V} \Longleftrightarrow 90^\circ$
      * **Sin acondicionamiento externo ni divisores de tensión**: Conexión directa al ADC de 12 bits del ESP32 ($0 - 4095$ cuentas).
-   * **Controladores disponibles:** anti-windup para Regulador Óptimo LQR + I con acción integral.
+   * **Controlador:** PID de ángulo (lazo 1 de la cascada) con derivada sobre la medida y anti-windup por back-calculation.
 
 2. **Lazo 2: Control Independiente del Carro (Plataforma Móvil con IMU):**
    * **Condición Inicial:** El carro arranca **siempre a una distancia inicial fija de $10\text{ cm}$** ($d_0 = 0.10\text{ m}$) respecto a la compuerta.
    * **Sensor de Distancia:** Unidad de medición inercial (**IMU**) que registra la aceleración longitudinal $a_x(t)$ para calcular la distancia avanzada o retrocedida ($\Delta x(t)$) mediante integración y filtro de Kalman:
      $$d(t) = 10\text{ cm} - \Delta x(t)$$
-   * **Naturaleza:** Lazo interno de posición del carro (PID con IMU). Su referencia $d_{ref}$ es la segunda salida del controlador SIMO, por lo que el carro actúa como actuador lento del ángulo de la compuerta.
+   * **Naturaleza:** Lazo interno de posición del carro (PID con IMU). Su referencia $d_{ref}$ la fija el PI de punto medio (lazo 2 de la cascada) a partir de la demanda de PWM, por lo que el carro actúa como actuador lento del ángulo de la compuerta.
    * **Interacción física:** Los desplazamientos del carro varían la distancia física $d(t)$ y con ella la ganancia aerodinámica ($\tau_{aero} \propto 1/d^2$): $d$ es a la vez un canal de actuación (comandado por el controlador).
 
 3. **Supervisión y GUI:**
@@ -34,29 +34,32 @@ El proyecto está concebido como un **controlador SIMO** (entrada: ángulo $\the
 
 ---
 
-## 1.1 Estructura SIMO del Controlador
+## 1.1 Una medición, dos actuadores: estructura de la cascada
 
 El mismo lazo se describe desde dos lados:
 
 | Vista | Entradas | Salidas |
 | :--- | :--- | :--- |
-| **Controlador (SIMO)** | $\theta_{meas}$ (potenciómetro / ADC), con error $e = \theta_{ref} - \theta_{meas}$ | $u_{PWM}$ (ventilador) y $d_{ref}$ (distancia del carro) |
+| **Lazo 1: PID de ángulo** | $e = \theta_{ref} - \theta_{meas}$ (potenciómetro / ADC) | $u_{PWM}$ (ventilador) y la demanda sin saturar $u_{raw}$ |
+| **Lazo 2: PI de punto medio** | $u_{raw}$ | $d_{ref}$ (distancia del carro) |
+| **Lazo 3: PID de posición** | $\hat d - d_{ref}$ (IMU + Kalman) | $u_{car}$ (motores) |
 
-* **Por qué SIMO:** hay una sola variable medida y regulada ($\theta$), pero dos actuadores que producen el mismo efecto físico, el torque aerodinámico $\tau_{aero} = k_m \, v_{fan} \, (d_0/d)^2$: el PWM entra de forma lineal y la distancia de forma cuadrática inversa.
+* **Por qué dos actuadores:** hay una sola variable medida y regulada ($\theta$), pero dos actuadores que producen el mismo efecto físico, el torque aerodinámico $\tau_{aero} = k_m \, v_{fan} \, (d_0/d)^2$: el PWM entra de forma lineal y la distancia de forma cuadrática inversa.
 * **Redundancia de actuación:** existen infinitas combinaciones $(u_{PWM}, d)$ que dan el mismo torque de equilibrio, por lo que el controlador necesita una regla de reparto del esfuerzo.
-* **Regla de reparto:** separación por velocidad.
+* **Regla de reparto:** separación por velocidad, hecha solo con PID.
   * $u_{PWM}$: canal rápido; corrige la dinámica de $\theta$ (limitada por $\tau_{fan} \approx 0.15\text{ s}$).
-  * $d_{ref}$: canal lento; el lazo interno del carro (IMU) debe ser bastante más lento que el del ventilador y su función es mantener el PWM lejos de la saturación (límites de 10 % / 90 %).
+  * $d_{ref}$: canal lento; el PI de punto medio solo mueve el carro cuando la demanda de PWM sale de la banda 15–65 %, para mantener el ventilador lejos de la saturación (límites de 10 % / 90 %).
 
 ```mermaid
 graph LR
     %% Entradas y Sumador
     Ref((theta_ref)) --> Sum{+}
-    Sum -->|e| Ctrl[Controlador SIMO<br>ESP32]
+    Sum -->|e| Ctrl[Lazo 1: PID de ángulo<br>ESP32]
 
-    %% Salidas del Controlador
+    %% Salidas de la cascada
     Ctrl -->|u_PWM| Fan[Ventilador]
-    Ctrl -->|d_ref| Cart[Carro + IMU]
+    Ctrl -->|u_raw| Mid[Lazo 2: PI de punto medio]
+    Mid -->|d_ref| Cart[Lazo 3: PID de posición<br>Carro + IMU]
     
     %% Interacción Física (Planta)
     Fan -->|tau_aero| Flap[Compuerta]

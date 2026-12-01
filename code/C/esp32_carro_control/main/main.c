@@ -109,7 +109,7 @@ static void car_control_task(void *pvParameters) {
         motors_were_on = motors_on;
         bool fan_on = (active_cmd.enable_fan != 0);
 
-        // 4. Control: LQR+I SIMO (ventilador y d_ref) + PID de distancia del carro
+        // 4. Control: cascada de PID (angulo -> PWM, punto medio -> d_ref, posicion -> motores)
         controller_output_t ctrl_out = car_controller_step(
             k_state.d_est_cm,
             k_state.v_est,

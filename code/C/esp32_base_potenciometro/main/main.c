@@ -13,7 +13,7 @@
 
 static const char *TAG = "MAIN_BASE";
 
-#define LOOP_PERIOD_MS 10 // 100 Hz: el LQR del carro recibe un angulo nuevo en cada ciclo
+#define LOOP_PERIOD_MS 10 // 100 Hz: el PID de angulo del carro recibe un angulo nuevo en cada ciclo
 
 static QueueHandle_t s_car_telemetry_queue = NULL;
 static QueueHandle_t s_matlab_cmd_queue = NULL;

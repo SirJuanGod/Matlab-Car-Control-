@@ -1,15 +1,16 @@
-# Documentación técnica: modelado, funciones de transferencia y control LQR
+# Documentación técnica: modelado, funciones de transferencia y control PID en cascada
 
 > Proyecto **Car_Control**: control del ángulo de una compuerta colgante mediante un ventilador montado sobre un carro móvil.
-> Todo lo que aquí se documenta está implementado y verificado en `init_parametros.m`, `modelo_miso_compuerta.slx`, `lqr_simo.m`, `simular_sistema.m` y `sintonizar_loop_shaping.m`. Los valores numéricos salen de esos archivos, no de estimaciones.
+> Todo lo que aquí se documenta está implementado en `init_parametros.m`, `pid_cascada.m`, `diseno_polos_ceros.m`, `modelo_miso_compuerta.slx` y el firmware de `code/C`. Los valores numéricos salen de esas simulaciones, no de estimaciones.
+> El control usa solo PID (requisito del curso): tres PID en cascada coordinan el ventilador y el carro.
 
 ## Contenido
 
 1. [Descripción del sistema y convenciones](#1-descripción-del-sistema-y-convenciones)
 2. [Ecuaciones primitivas](#2-ecuaciones-primitivas)
 3. [Linealización y funciones de transferencia](#3-linealización-y-funciones-de-transferencia)
-4. [Cómo se llegó al LQR como mejor opción](#4-cómo-se-llegó-al-lqr-como-mejor-opción)
-5. [Estrategia de control LQR](#5-estrategia-de-control-lqr)
+4. [Por qué PID en cascada](#4-por-qué-pid-en-cascada)
+5. [Estrategia de control: tres PID en cascada](#5-estrategia-de-control-tres-pid-en-cascada)
 6. [Diagramas de bloques (Mermaid)](#6-diagramas-de-bloques-mermaid)
 7. [Verificación y reproducibilidad](#7-verificación-y-reproducibilidad)
 8. [Puesta en marcha de los ESP32](#8-puesta-en-marcha-de-los-esp32)
@@ -224,7 +225,7 @@ Con el PWM mínimo de $`10\,\%`$ el ventilador ya empuja de más por debajo de e
 
 * Para ángulos menores que $\theta_{min}$ hay que **alejar** el carro.
 * Si $v_{eq}$ superara el $`90\,\%`$ (carro demasiado lejos) hay que **acercarlo**.
-* Las dos cosas las hace el supervisor (§5.8).
+* Las dos cosas las hace el PI de punto medio, lazo 2 de la cascada (§5.2).
 
 ### 3.2 Linealización
 
@@ -262,7 +263,7 @@ x = \begin{bmatrix}\delta\theta\\ \delta\omega\\ \delta v\\ \delta d\\ x_i\end{b
 u = \begin{bmatrix}\delta u_{PWM}\\ \delta d_{ref}\end{bmatrix}
 ```
 
-donde $x_i$ es la integral del error de ángulo: $\dot x_i = \delta\theta$.
+donde $x_i$ es la integral del error de ángulo: $\dot x_i = \delta\theta$. En la cascada de PID ese estado es el integrador del lazo 1 (§5.1); el modelo sirve para analizar la planta, no para calcular ganancias.
 
 El lazo interno del carro se modela como un primer orden $\delta\dot d = (\delta d_{ref} - \delta d)/\tau_{car}$ con $\tau_{car} = 0.8\text{ s}$ (el lazo real responde con $`\tau_{63\%} \approx 0.94\text{ s}`$ y sobrepico de 0.2 %). Con $\delta d$ en **cm**:
 
@@ -393,250 +394,137 @@ G_{\theta d}(0) &= \frac{-10.55}{1.25 \cdot 60.27} = -0.140\ \text{rad/cm} = -8.
 
 ---
 
-## 4. Cómo se llegó al LQR como mejor opción
+## 4. Por qué PID en cascada
 
 ### 4.1 Requisitos que debía cumplir el controlador
 
-1. **Dos actuadores coordinados** (PWM y posición del carro) a partir de una sola medición.
-2. **Respuesta rápida y bien amortiguada** pese a que la compuerta es oscilatoria ($\zeta \approx 0.32$) y el ventilador añade un retardo de $0.15\text{ s}$.
-3. **Respetar la saturación** del PWM ($`10\text{–}90\,\%`$) y los límites del carro ($5$–$25\text{ cm}$).
-4. **Rechazar la perturbación que introduce el movimiento del carro**, porque cambiar $d$ cambia la ganancia del ventilador como $(d_0/d)^2$.
-5. **Mover el carro solo cuando haga falta.**
-6. Ser implementable con un solo $\theta$ medido (ruido de cuantización del ADC) y estimadores.
+1. **Usar solo PID.** Es un requisito del curso: no se permiten LQR, $H_\infty$, loop shaping ni otros métodos por encima del PID. Una versión anterior del proyecto usaba un LQR+I SIMO con *gain scheduling*; se reemplazó por completo.
+2. **Dos actuadores coordinados** (PWM y posición del carro) a partir de una sola medición.
+3. **Respuesta rápida y bien amortiguada**, pese a que la compuerta es oscilatoria ($\zeta \approx 0.32$) y el ventilador añade un retardo de $0.15\text{ s}$.
+4. **Respetar la saturación** del PWM ($`10\text{–}90\,\%`$) y los límites del carro ($5$–$25\text{ cm}$).
+5. **Mover el carro solo cuando haga falta.** El torque disponible cambia como $(d_0/d)^2$, así que cada movimiento del carro perturba el ángulo.
 
-### 4.2 Estrategias evaluadas
+### 4.2 Idea: separar los actuadores por velocidad
 
-| # | Estrategia | Cómo se diseñó | Resultado |
+Un PID es SISO: una entrada y una salida. Para dos actuadores se usan **tres PID en serie**:
+
+| Lazo | Mide | Actúa sobre | Papel |
 |---|---|---|---|
-| 1 | **PID** (solo ventilador) | Primero por asignación de polos; luego optimización directa de ITAE sobre el lazo lineal con el ventilador | La asignación de polos dio ganancias **negativas** con la planta estable; el PID optimizado funciona bien pero es SISO |
-| 2 | **Loop shaping / robusto** | `systune`, luego optimización directa de $`M_s + 2\,\text{ITAE}`$ | `systune` sin meta de desempeño converge a un integrador casi puro (sobrepico 25 %); la optimización directa degenera en un PI filtrado; más lento que el PID |
-| 3 | **$H_\infty$ de sensibilidad mixta** | `mixsyn` / `hinfsyn` | **No disponible**: requiere Robust Control Toolbox |
-| 4 | **LQR+I de 3 estados** (solo ventilador, sin el actuador en el modelo) | Riccati sobre $[\theta, \omega, x_i]$ | Márgenes ideales excelentes, pero se degradan al incluir el retardo del ventilador |
-| 5 | **LQR+I SIMO de 5 estados** | Riccati sobre $[\theta, \omega, v_{fan}, d, x_i]$ con dos entradas | **Elegido** |
+| 1. PID de ángulo | $\theta$ (potenciómetro) | PWM del ventilador | Actuador rápido: regula el ángulo |
+| 2. PI de punto medio | demanda de PWM del lazo 1 | $d_{ref}$ | Actuador lento: mantiene el ventilador lejos de la saturación |
+| 3. PID de posición | $\hat d$ (IMU + Kalman) | motores del carro | Lleva el carro a $d_{ref}$ |
 
-### 4.3 Resultados comparativos
+El lazo 2 es la técnica clásica de *mid-ranging* (o *valve position control*) de la industria de procesos, hecha solo con PI. Cuando el actuador rápido se acerca a su límite, un lazo lento mueve el actuador lento para devolverlo al centro de su rango. Es lo mismo que hacía el supervisor del LQR, pero con un PI en lugar de reglas.
 
-**(a) Lazo lineal en $35^\circ$, escalón de referencia, con el ventilador en el lazo:**
+¿Por qué no una cascada $\theta \to \omega \to$ PWM? Una cascada ayuda cuando el lazo interno tiene un sensor propio y más rápido. Aquí $\omega$ no se mide: saldría de derivar el mismo potenciómetro, que es justo lo que ya hace la acción D del PID. Tampoco se añade un PI de velocidad dentro del lazo 3. El PID de posición con la derivada sobre $\hat v$ ya es, de hecho, una cascada posición → velocidad: $u = K_d\big(\tfrac{K_p}{K_d}e - \hat v\big) + K_i\!\int e$. Además, la velocidad del Kalman sale casi toda del modelo y los motores tienen una zona muerta hasta el 80 % de PWM.
 
-| Estrategia | Subida 10–90 % | Sobrepico | $t_s$ (2 %) | Margen de fase | $M_s$ |
-|---|---|---|---|---|---|
-| PID rápido ($K_p=10.7,\ K_i=128.8,\ K_d=1.65,\ N=30$) | 0.38 s | 2.0 % | 0.61 s | $66^\circ$ | 1.49 |
-| Loop shaping robusto (PI filtrado) | 0.57 s | 0.3 % | 1.53 s | $70^\circ$ | 1.54 |
-| LQR+I de 3 estados, estado ideal y ventilador en el lazo | 0.08 s | 20.3 % | 4.0 s | **$0.8^\circ$** (ideal sin ventilador: $85.5^\circ$) | – |
-| LQR+I SIMO de 5 estados (lineal, integral siempre activa) | 0.72 s | 0 % | 2.24 s | $67^\circ$ (canal PWM, lazo de $d$ cerrado) | – |
+### 4.3 Cómo se sintonizó
 
-La fila 3 es clave: el LQR de 3 estados parece perfecto ($PM = 85.5^\circ$) mientras el ventilador no existe en el modelo, pero al cerrar el lazo con el retardo real del ventilador sus polos pasan a $-0.2\pm26j$ y el margen de fase cae a $0.8^\circ$. El LQR de 5 estados incluye el estado $v_{fan}$ en el diseño y conserva $67^\circ$. **Un LQR solo es tan bueno como el modelo que ve: el actuador debe formar parte de los estados.**
+* **Lazo 3 (carro):** se conservó el PID que ya funcionaba en el hardware ($K_p = 130$, $K_i = 10$, $K_d = 5$; ver §2.4 y §3.4). En lazo cerrado se comporta como $\approx 1/(0.8s + 1)$.
+* **Lazo 1 (ángulo):** búsqueda sobre la simulación no lineal completa (compuerta con $\sin\theta$, ventilador, ADC, saturación). Se minimizaron sobrepico, asentamiento y error de los escalones a 20°, 35° y 60° y la desviación ante un pulso de torque, con dos restricciones: $PM \ge 45^\circ$ y $M_s \le 1.7$ en (35°, 10 cm), y estabilidad de 6 a 25 cm. Detalles en §5.1.
+* **Lazo 2 (punto medio):** se eligió la banda de PWM (15–65 %) y luego las ganancias. Debía responder en segundos y quedar muy por debajo del cruce del lazo 1, porque si el carro se mueve rápido perturba el ángulo ($-8^\circ$/cm a PWM constante). Se probaron consignas bajo el ángulo mínimo y pérdidas de fuerza del ventilador de 60 a 75 %.
 
-**(b) Simulación no lineal de los controladores de solo ventilador** (`simular_sistema.m`: escalón $0^\circ\to35^\circ$ y, a $t=3.5\text{ s}$, el carro retrocede de 10 a 14 cm **sin avisar al controlador**):
-
-| Controlador | $t_s$ ($\pm1^\circ$) | Sobrepico | Caída al retroceder el carro | Ángulo final |
-|---|---|---|---|---|
-| PID rápido | 0.84 s | $0.44^\circ$ | $12.9^\circ$ | $34.97^\circ$ |
-| LQR+I (3 estados) | 1.51 s | $0.23^\circ$ | $1.1^\circ$ | $34.99^\circ$ |
-| Loop shaping | 2.12 s | $1.17^\circ$ | $15.3^\circ$ | $35.05^\circ$ |
-
-Ángulo final medido en $t = 10\text{ s}$ (`t_sim`).
-
-**(c) LQR SIMO de 5 estados con supervisor, en el modelo `modelo_miso_compuerta.slx`** (no lineal, con ADC, IMU, Kalman, banda muerta del carro y saturaciones):
+### 4.4 Resultados (simulación no lineal, `pid_cascada.m`)
 
 | Escenario | Resultado |
 |---|---|
-| $0^\circ\to35^\circ$, carro a 10 cm | Subida 0.41 s, sobrepico $0.9^\circ$, $t_s = 0.59\text{ s}$ ($\pm1^\circ$), error final $0.01^\circ$, PWM máximo 65 % |
-| Carro arranca a 18 cm (el ventilador solo no alcanza) | Llega a $35^\circ$ (error $0.00^\circ$); el carro se acerca a 14.6 cm; PWM llega a 90 % |
-| Consigna de $8^\circ$ (por debajo de lo que alcanza el 10 % mínimo) | Llega a $8^\circ$ (error $0.00^\circ$); el carro se aleja a 13.9 cm; PWM 10–15 % |
-| Pulso de torque $-5\text{ mN·m}$, 3 s | Error final $0.02^\circ$; la compuerta cae hasta $7.6^\circ$ durante el pulso y sube $7.1^\circ$ al soltarlo (PWM máx. 81 %) |
-| Pulso de torque $+5\text{ mN·m}$, 3 s | Error final $0.04^\circ$; desviación máxima $12.6^\circ$ |
-| Ventilador pierde 50 % de fuerza (rampa de 3 a 15 s) | Error final $0.03^\circ$; desviación máxima $1.8^\circ$ |
-| Ventilador pierde 70 % de fuerza (rampa de 3 a 15 s) | Se recupera en $t = 16\text{ s}$, 1 s después de terminar la caída; el supervisor acerca el carro a 8.0 cm |
+| Escalón $0^\circ\to20^\circ$, carro a 10 cm | sobrepico $0.16^\circ$, asentamiento a $\pm1^\circ$ en 1.2 s |
+| Escalón $0^\circ\to35^\circ$, carro a 10 cm | sobrepico $0.24^\circ$, asentamiento en 1.3 s, error final $0.01^\circ$, PWM máximo 28.5 % |
+| Escalón $0^\circ\to60^\circ$, carro a 10 cm | sobrepico $2.1^\circ$, asentamiento en 2.0 s |
+| Pulso de torque de 1 mN·m durante 1 s, a $35^\circ$ | desviación máxima $4.4^\circ$, vuelve a la consigna |
+| Consigna de $8^\circ$ (el 10 % mínimo ya empuja de más) | el carro se aleja a 13.9 cm; la compuerta llega a $7.9^\circ$ |
+| El ventilador pierde el 60 % de fuerza | la demanda llega al 70 %; el carro se acerca a 9.4 cm |
+| El ventilador pierde el 70 % de fuerza | el carro se acerca a 7.3 cm; ángulo final $35.0^\circ$ |
+| El ventilador pierde el 75 % de fuerza | el carro llega al límite de 7 cm; desviación máxima $10^\circ$; ángulo final $35.0^\circ$ |
+| Carro arrancando a 20 cm (el ventilador solo no alcanza) | el carro se acerca a ~14 cm |
 
-### 4.4 Por qué el LQR resultó la mejor opción
+**Comparación con la sintonía de PID anterior** ($K_p = 10.7$, $K_i = 128.8$, $K_d = 1.65$, optimizada por ITAE solo en el punto lineal de 35°):
 
-1. **Es el único que trata de forma natural el problema SIMO.** El PID y el loop shaping son SISO: solo gobiernan el ventilador. Para coordinar el carro habría que añadir un segundo lazo y desacoplarlos con reglas ad hoc. El LQR reparte el esfuerzo entre $u_{PWM}$ y $d_{ref}$ con una sola matriz $R$ (un $r_d$ alto mantiene el carro quieto mientras el ventilador alcance).
-2. **Incluye el actuador y el carro en el modelo** (estados $v_{fan}$ y $d$), lo que da márgenes reales ($PM = 67^\circ$) y no solo teóricos.
-3. **Sus pesos tienen significado físico** (regla de Bryson, §5.3): se traducen tolerancias de ángulo, velocidad, distancia y esfuerzo directamente en $Q$ y $R$, en lugar de ajustar tres ganancias a prueba y error.
-4. **Admite *gain scheduling* de forma sistemática:** el modelo se linealiza en cada $(\theta, d)$ y se resuelve Riccati en cada punto, algo que con un PID habría que reajustar a mano.
-5. **Rechaza mejor la perturbación del carro** aun sin conocer $d$ (caída de $1.1^\circ$ frente a $12.9^\circ$ del PID y $15.3^\circ$ del loop shaping), y con la IMU el controlador sabe cuándo se mueve el carro.
-6. **El enfoque $H_\infty$ de sensibilidad mixta no era viable** con las herramientas instaladas (falta Robust Control Toolbox).
+| | Sobrepico 35° | Sobrepico 60° | Márgenes a 60° y 7 cm |
+|---|---|---|---|
+| PID anterior | $0.54^\circ$ | $8.8^\circ$ | **inestable** en ese punto (polo en $\mathrm{Re} = +0.07$) |
+| PID actual | $0.24^\circ$ | $2.1^\circ$ | $PM \approx 28^\circ$, $GM \approx 10$ dB |
 
-**Honestidad sobre los límites de esta comparación:** en el caso nominal (carro quieto) el PID rápido es tan veloz como el LQR (subida 0.38 s frente a 0.41 s) y, con la planta estable, `lqr_simo.m` muestra que el SIMO y el control de solo ventilador dan el mismo resultado (asentamiento 0.70 s en ambos; el carro se mueve solo 0.39 cm). La ventaja del LQR SIMO aparece cuando **el ventilador solo no alcanza**, cuando el carro se mueve o cuando hay que coordinar los dos actuadores; ahí el PID no tiene mecanismo alguno para responder.
+La sintonía anterior era más rápida a 35° (0.87 s frente a 1.3 s), pero solo se había revisado en ese punto. La nueva pierde algo de velocidad a cambio de funcionar en todo el rango de ángulos y distancias que el lazo 2 puede recorrer.
 
-### 4.5 Árbol de decisión
-
-```mermaid
-flowchart TD
-    R["Requisitos<br/>2 actuadores PWM y carro<br/>saturación 10–90 %<br/>perturbación por mover el carro<br/>planta oscilatoria ζ ≈ 0.32"]
-    R --> C1{"PID o loop shaping"}
-    C1 -- "SISO: solo el ventilador" --> N1["Descartado como solución final<br/>PID: ts 0.6 s, PM 66°<br/>no coordina el carro"]
-    R --> C2{"H∞ sensibilidad mixta"}
-    C2 -- "sin Robust Control Toolbox" --> N2["No disponible<br/>systune sin meta de desempeño<br/>converge a un integrador casi puro"]
-    R --> C3{"LQR+I de 3 estados"}
-    C3 -- "PM 0.8° con el ventilador en el lazo" --> N3["Frágil<br/>el actuador debe estar en el modelo"]
-    R --> C4{"LQR+I SIMO de 5 estados<br/>incluye v_fan y d"}
-    C4 -- "PM 67°, dos entradas, pesos físicos" --> OK["ELEGIDO<br/>+ estimadores + supervisor + gain scheduling"]
-```
+**En el ESP32.** El firmware corre a 100 Hz y recibe el ángulo con un ciclo de retardo (base → ESP-NOW → carro). Con eso, `test_control.c` da un sobrepico de $0.33^\circ$ a 35°/10 cm y de $8.5^\circ$ en el peor caso de 60°/7 cm. Ese punto no se alcanza con el ventilador sano: a 60° la demanda es del 42 %, dentro de la banda, y el carro no se mueve.
 
 ---
 
-## 5. Estrategia de control LQR
+## 5. Estrategia de control: tres PID en cascada
 
-### 5.1 Formulación
-
-Para el sistema linealizado $\dot x = Ax + Bu$ se busca la ley $u = -Kx$ que minimiza
-
-```math
-J = \int_0^\infty \big(x^T Q\, x + u^T R\, u\big)\,dt
-```
-
-La ganancia sale de la solución $P$ de la ecuación algebraica de Riccati:
+### 5.1 Lazo 1: PID de ángulo
 
 ```math
 \begin{aligned}
-A^TP + PA - PBR^{-1}B^TP + Q &= 0 \\[8pt]
-K &= R^{-1}B^TP
+e &= \theta_{ref} - \theta_{meas} \\[6pt]
+u_{raw} &= K_p\,e + K_i\,x_i - K_d\,\frac{N s}{s + N}\,\theta_{meas} \\[6pt]
+u_{PWM} &= \mathrm{sat}_{[10,\,90]}\big(u_{raw}\big) \\[6pt]
+\dot x_i &= e + \frac{K_t}{K_i}\,\big(u_{PWM} - u_{raw}\big)
 \end{aligned}
 ```
 
-$Q \succeq 0$ penaliza el error de los estados y $R \succ 0$ el esfuerzo de cada actuador. Con realimentación de estado completo y $R$ diagonal, el lazo roto en la entrada de la planta garantiza $PM \ge 60^\circ$ y margen de ganancia $\in [\tfrac12, \infty)$. En el diseño de este proyecto el canal PWM del LQR de 5 estados mide $PM = 67.2^\circ$ con ganancia infinita (el lazo de $d$ cerrado).
-
-### 5.2 Estados y entradas
-
-```math
-x = \begin{bmatrix} e_\theta \\ \hat\omega \\ \hat v_{fan} - v_{eq} \\ 100\,(\hat d - d_{nom}) \\ x_i \end{bmatrix}
-\qquad\qquad
-u = \begin{bmatrix}\delta u_{PWM} \\ \delta d_{ref}\end{bmatrix}
-```
-
-con
-
-```math
-\begin{aligned}
-e_\theta &= \theta_{meas} - \theta_{ref} \\[6pt]
-x_i &= \int e_\theta\,dt
-\end{aligned}
-```
-
-* La cuarta componente de $x$ está en **cm**.
-* $\delta u_{PWM}$ está en **%** y $\delta d_{ref}$ en **cm**.
-
-* $d_{nom}$ es el **punto de operación de distancia**: no es fijo, lo mueve el supervisor (§5.8).
-* La acción integral $x_i$ elimina el error en régimen permanente ante errores de modelo (por ejemplo, un $k_m$ distinto del supuesto).
-* Solo se mide $\theta$. Los estados $\omega$, $v_{fan}$ y $d$ se estiman (§5.6).
-
-### 5.3 Selección de los pesos $Q$ y $R$
-
-Se aplicó la **regla de Bryson**: $Q_{ii} = 1/(x_{i,max})^2$ y $R_{jj} = 1/(u_{j,max})^2$, con $x_{i,max}$ el error tolerable de cada magnitud. Los valores finales se refinaron simulando el modelo no lineal (la tabla siguiente muestra a qué tolerancia equivale cada peso):
-
-| Elemento | Peso | Tolerancia equivalente $1/\sqrt{\text{peso}}$ | Significado |
-|---|---|---|---|
-| $e_\theta$ | $q_\theta = 10^4$ | $0.01\text{ rad} = 0.57^\circ$ | Precisión del ángulo |
-| $\hat\omega$ | $q_\omega = 60$ | $0.13\text{ rad/s}$ | Amortiguamiento de la oscilación |
-| $\hat v_{fan} - v_{eq}$ | $0$ | – | El ventilador se regula a través de $u_{PWM}$ |
-| $\hat d - d_{nom}$ | $q_d = 0.5$ | $1.4\text{ cm}$ | Desviación aceptable de la distancia |
-| $x_i$ | $q_{xi} = 10^4$ | $0.01\text{ rad·s}$ | Velocidad de la acción integral |
-| $u_{PWM}$ | $r_{pwm} = 0.02$ | $`7\,\%`$ | Esfuerzo del ventilador |
-| $u_{d}$ | $r_d = 1$ | $1\text{ cm}$ | Costo de mover el carro (alto: el carro actúa poco mientras el ventilador alcance) |
-
-**Cómo se llegó a estos valores** (escalón $0^\circ\to35^\circ$ en el modelo no lineal):
-
-| Paso | Cambio | Subida | Sobrepico | $t_s$ ($\pm1^\circ$) |
-|---|---|---|---|---|
-| 1 | Pesos iniciales ($Q=\mathrm{diag}(60,3,0,0.5,120)$, $R=\mathrm{diag}(0.05,0.05)$, $\tau_{ref}=0.45\text{ s}$) | 0.78 s | $3.2^\circ$ | 3.40 s |
-| 2 | Subir $q_\theta,\ q_\omega,\ q_{xi}$ sin proteger la integral | 0.25–0.31 s | $4.9$–$6.4^\circ$ | 1.6–2.2 s |
-| 3 | Integrar solo con $\lvert e\rvert \lt  5^\circ$ y con el PWM sin saturar; pesos de la tabla | 0.41–0.50 s | $0.8$–$1.2^\circ$ | 0.68–1.8 s |
-| 4 | $\tau_w$ de 0.02 a 0.04 s y $q_\omega$ de 100 a 60 (baja el rizado del PWM de 7.9 % a 3.7 % pico a pico) | **0.41 s** | **$0.9^\circ$** | **0.59 s** |
-
-La lección del paso 2: con pesos altos y una subida rápida, la integral acumula durante el transitorio y causa sobrepico; la solución no fue bajar los pesos sino **condicionar la integración** (§5.7).
-
-### 5.4 *Gain scheduling* en $(\theta_{ref}, d_{nom})$
-
-La dinámica depende del punto de operación a través de $\cos\theta_{eq}$, $k_v$ y $g_d$. Por eso se resuelve Riccati en una rejilla de **15 ángulos** ($10^\circ$ a $80^\circ$, paso $5^\circ$) por **9 distancias** (5 a 25 cm, paso 2.5 cm): 135 matrices $K$ de $2\times5$, almacenadas en `Kg_simo` (`init_parametros.m`) e interpoladas bilinealmente en línea.
-
-Ganancia en el punto nominal ($35^\circ$, 10 cm):
-
-```math
-K = \begin{bmatrix}
-561.05 & 73.08 & 4.76 & -30.73 & 697.42 \\[4pt]
--11.97 & -1.61 & -0.12 & 1.09 & -16.50
-\end{bmatrix}
-```
-
-* Fila 1 (PWM), en %/rad, %/(rad/s), %/%, %/cm, %/(rad·s). Fila 2 ($d_{ref}$), en cm por las mismas unidades.
-* $K_{14} = -30.73$: si la distancia real excede a $d_{nom}$, el PWM sube automáticamente para compensar la pérdida de torque (coherente con $g_d \lt  0$).
-* **Polos en el punto nominal:**
-
-  | Lazo | Polos |
-  |---|---|
-  | Abierto | $0$, $-2.5\pm7.35j$, $-6.67$, $-1.25$ |
-  | Cerrado | $-15.47\pm18.48j$, $-12.3$, $-1.8$, $-1$ |
-
-  La oscilación de la compuerta pasa de $\zeta = 0.32$ a $\zeta = 0.64$ y se acelera.
-* El lazo cerrado es estable en **toda la rejilla**: el polo más lento en las 135 combinaciones tiene $\mathrm{Re} = -0.94$.
-
-### 5.5 Ley de control completa
-
-```math
-\begin{aligned}
-p_{raw} &= v_{eq}(\theta_{ref},\,d_{nom}) \;-\; K_1(\theta_{ref},\,d_{nom})\,x \\[10pt]
-u_{PWM} &= \mathrm{sat}_{[10,\,90]}\big(p_{raw}\big) \\[10pt]
-d_{ref} &= \mathrm{sat}_{[0.05,\,0.25]\,\text{m}}\!\Big(d_{nom} \;-\; \tfrac{1}{100}\,K_2(\theta_{ref},\,d_{nom})\,x\Big)
-\end{aligned}
-```
-
-Aquí $d_{nom}$ y $d_{ref}$ están en metros y $K_2 x$ en cm (de ahí el factor $1/100$).
-
-El término $v_{eq}$ es la acción *feedforward* de equilibrio (§3.1) y $-Kx$ la corrección. $p_{raw}$ (el PWM pedido **antes** de saturar) alimenta tanto al anti-windup como al supervisor.
-
-### 5.6 Estimación de los estados no medidos
-
-| Estado | Estimador | Detalle |
+| Parámetro | Valor | Nota |
 |---|---|---|
-| $\omega$ | Derivada filtrada de $\theta_{meas}$: $s/(0.04s+1)$ | Estado inicial igual a $\theta_0$ para no producir un pico en $t=0$ |
-| $v_{fan}$ | Modelo del ventilador con la entrada conocida: $\hat v = u_{PWM}/(0.15s+1)$ | Es estable, no necesita corrección por medición |
-| $d$ | IMU + Kalman con entrada $F$ (§2.5) | Parámetro `usar_imu`: 1 usa $\hat d$; 0 usa $d$ real (caso ideal) |
+| $K_p$ | $15\ \%/\text{rad}$ | $0.26\ \%$ por grado de error |
+| $K_i$ | $100\ \%/(\text{rad·s})$ | elimina el error en régimen y aporta el PWM de sostenimiento |
+| $K_d$ | $2.5\ \%\text{·s/rad}$ | amortigua la oscilación de la compuerta ($\zeta = 0.32$ en lazo abierto) |
+| $N$ | $30\text{ rad/s}$ | filtro de la derivada: limita el ruido de cuantización del ADC |
+| $K_t$ | $10\text{ s}^{-1}$ | ganancia del anti-windup por *back-calculation* |
 
-### 5.7 Saturación y anti-windup
+* **Ceros del PID:** $-3\pm 5.6j$ rad/s. Quedan cerca de los polos de la compuerta ($-2.5\pm7.35j$) y amortiguan su oscilación.
+* **Derivada sobre la medida:** un escalón de consigna no produce un pico de PWM. Equivale a un PID 2-DOF con peso $c = 0$ en la derivada.
+* **Anti-windup por *back-calculation*:** mientras el PWM está saturado, el integrador recibe la diferencia $u_{PWM} - u_{raw}$ y deja de cargarse. Es lo que permite que la compuerta suba desde $0^\circ$ sin sobrepico.
+* **Sin *feedforward* de gravedad:** se probó sumar $u_{eq}(\theta_{ref}) = m_g g \ell_c \sin\theta_{ref}/k_m$ y el sobrepico subía a $16$–$19^\circ$, porque el *feedforward* y la integral se suman durante la subida. La integral aporta sola el PWM de sostenimiento.
+* **Márgenes del lazo lineal** (ventilador + compuerta, de `diseno_polos_ceros.m`):
 
-La integral del error solo acumula si se cumplen **ambas** condiciones:
+  | | 7 cm | 10 cm | 15–25 cm |
+  |---|---|---|---|
+  | 35° | $PM \approx 49^\circ$, $GM \approx 10$ dB | $PM = 81^\circ$, $GM = 16.4$ dB, $M_s = 1.43$ | $PM \ge 85^\circ$ |
+  | 60° | $PM \approx 28^\circ$, $GM \approx 10$ dB | $PM = 62^\circ$, $GM = 16$ dB | $PM \ge 76^\circ$ |
 
-1. $|e_\theta| \lt  5^\circ$ (evita acumular durante la subida rápida).
-2. El PWM pedido no está saturado empujando en la misma dirección ($p_{raw} \ge 90$ con $e\lt 0$, o $p_{raw} \le 10$ con $e\gt 0$ detienen la integración).
+  La ganancia aerodinámica crece como $(d_0/d)^2$: con el carro cerca, el mismo PID se vuelve más agresivo. Por eso el lazo 2 no acerca el carro a menos de 7 cm.
 
-Además $x_i$ se limita a $\pm 2\text{ rad·s}$.
+### 5.2 Lazo 2: PI de punto medio
 
-### 5.8 Supervisor de distancia: el carro se mueve solo cuando hace falta
-
-El punto de operación $d_{nom}$ es la salida de un integrador (inicial $d_{ini}$, saturado en 5–25 cm) cuya velocidad la decide el supervisor a partir de $p_{raw}$:
-
-| Condición | Acción sobre $d_{nom}$ | Velocidad |
-|---|---|---|
-| $`p_{raw} \gt  70\,\%`$ (el ventilador no alcanza / sin margen) | **Acerca** | hasta $5\text{ cm/s}$, proporcional al exceso (máxima con 20 puntos de exceso) |
-| $`p_{raw} \lt  7\,\%`$ (el mínimo de 10 % ya empuja de más) | **Aleja** | hasta $5\text{ cm/s}$ |
-| $`p_{raw} \lt  20\,\%`$ y $d_{nom} \lt  d_{ini}$ | **Regresa** hacia $d_{ini}$ | $1\text{ cm/s}$ |
-| Otro caso | Mantiene | – |
-
-```mermaid
-stateDiagram-v2
-    [*] --> Mantiene
-    Mantiene --> Acerca: p_raw mayor que 70 %
-    Acerca --> Mantiene: p_raw menor o igual a 70 %
-    Mantiene --> Aleja: p_raw menor que 7 %
-    Aleja --> Mantiene: p_raw mayor o igual a 7 %
-    Mantiene --> Regresa: p_raw menor que 20 % y d_nom menor que d_ini
-    Regresa --> Mantiene: p_raw mayor o igual a 20 % o d_nom igual a d_ini
+```math
+\begin{aligned}
+\bar u &= \frac{1}{\tau_m s + 1}\,\mathrm{sat}_{[-10,\,130]}\big(u_{raw}\big) \\[6pt]
+e_m &= \begin{cases} \bar u - 65 & \bar u > 65 \\ 0 & 15 \le \bar u \le 65 \\ \bar u - 15 & \bar u < 15 \end{cases} \\[6pt]
+\Delta d &= \mathrm{sat}\Big(K_{p,m}\,e_m + K_{i,m}\!\int e_m\,dt\Big)\ \text{[cm]} \\[6pt]
+d_{ref} &= d_{ini} - \frac{\Delta d}{100}\ \text{[m]}
+\end{aligned}
 ```
 
-### 5.9 Prefiltro de referencia
+| Parámetro | Valor | Nota |
+|---|---|---|
+| Banda | $15$–$65\ \%$ | dentro de la banda el carro no se mueve |
+| $\tau_m$ | $0.5\text{ s}$ | filtra la demanda; separa este lazo del lazo 1 |
+| $K_{p,m}$ | $0.04\text{ cm/\%}$ | |
+| $K_{i,m}$ | $0.05\text{ cm/(\%·s)}$ | |
+| Límites de $d_{ref}$ | $7$–$25\text{ cm}$ | la integral se limita al mismo rango (anti-windup) |
 
-La consigna pasa por un filtro de primer orden con $\tau_{ref} = 0.15\text{ s}$ y límite de rampa de $200^\circ$/s antes de entrar al LQR: suaviza el escalón para que no sature el PWM ni excite la oscilación de la compuerta. Existe además un gobernador de referencia ($`\theta_{ref} \le \theta_{meas} + \texttt{gov\_deg}`$) que con la planta estable se dejó **desactivado** (`gov_deg` $= 90^\circ$: con $\theta \in [0^\circ, 90^\circ]$ nunca limita).
+* $\Delta d > 0$ acerca el carro. Si al ventilador le falta fuerza ($\bar u > 65$), el carro se acerca y $\tau_{aero}$ crece como $(d_0/d)^2$. Si le sobra ($\bar u < 15$, consigna menor que la que da el PWM mínimo), el carro se aleja.
+* Se usa la demanda **antes de saturar** ($u_{raw}$), no el PWM aplicado. Así el lazo sabe cuánto le falta al ventilador aunque esté en el 90 %.
+* **Ganancia del lazo linealizado:** en régimen el lazo 1 lleva el PWM a $u_{eq} \propto (d/d_0)^2$, así que $\partial u/\partial d = 2u_{eq}/d \approx 5.6\ \%/\text{cm}$ a 35°. El lazo 2 ve esa ganancia en serie con el lazo 3 ($\approx 1/(0.8s+1)$) y el filtro. Cruza en 0.30 rad/s con $PM = 79^\circ$ ($57^\circ$ con el ventilador al 30 %), muy por debajo del lazo 1 (2.36 rad/s).
+* Con los motores deshabilitados (firmware), el lazo 2 queda retenido en su último valor.
 
-### 5.10 Resumen de parámetros de diseño
+### 5.3 Lazo 3: PID de posición del carro
 
-| Grupo | Parámetros |
+Es el de §2.4: $u_{car} = \mathrm{sat}_{[-100,100]}(K_p e_a + K_i\!\int e_a\,dt - K_d \hat v)$ con $e_a = \hat d - d_{ref}$. La banda muerta es de $\pm5$ mm en el modelo y de $\pm10$ mm en el firmware, por la deriva de la IMU. El firmware añade una histéresis de arranque, porque los motores solo vencen la fricción con un PWM del 80 % o más.
+
+### 5.4 Prefiltro de referencia
+
+La consigna pasa por un filtro de primer orden con $\tau_{ref} = 0.15\text{ s}$ y un límite de rampa de $200^\circ$/s antes de entrar al lazo 1. Suaviza el escalón para que no sature el PWM ni excite la oscilación de la compuerta. Existe además un gobernador de referencia ($`\theta_{ref} \le \theta_{meas} + \texttt{gov\_deg}`$), desactivado por defecto (`gov_deg` $= 90^\circ$).
+
+### 5.5 Resumen de parámetros de diseño
+
+| Grupo | Parámetros (en `init_parametros.m`) |
 |---|---|
-| Pesos | $q_\theta=10^4$, $q_\omega=60$, $q_d=0.5$, $q_{xi}=10^4$, $r_{pwm}=0.02$, $r_d=1$ |
-| Estimadores | $\tau_w=0.04\text{ s}$; Kalman con $Q_n=\mathrm{diag}(0.5,1)$, $R=10^{-3}$ |
-| Anti-windup | $x_i\in[-2,2]$; banda $5^\circ$ |
-| Supervisor | umbrales 70 / 7 / 20 %; velocidades 5 y 1 cm/s |
+| Lazo 1 | `pid_Kp` = 15, `pid_Ki` = 100, `pid_Kd` = 2.5, `pid_N` = 30, `pid_Kt` = 10 |
+| Lazo 2 | `mr_u_lo` = 15, `mr_u_hi` = 65, `mr_tau` = 0.5, `mr_Kp` = 0.04, `mr_Ki` = 0.05, `mr_d_min` = 0.07 |
+| Lazo 3 | `car_Kp` = 130, `car_Ki` = 10, `car_Kd` = 5, `car_deadband` = 0.005 |
+| Estimador del carro | Kalman con $Q_n=\mathrm{diag}(0.5,1)$, $R=10^{-3}$ |
 | Saturaciones | PWM $`[10, 90]\,\%`$; $d \in [5, 25]\text{ cm}$ |
 | Referencia | $\tau_{ref}=0.15\text{ s}$; rampa $200^\circ$/s |
 
@@ -649,68 +537,65 @@ La consigna pasa por un filtro de primer orden con $\tau_{ref} = 0.15\text{ s}$ 
 ```mermaid
 flowchart LR
     CMD["θ_cmd<br/>consigna"] --> PRE["Prefiltro<br/>1/(0.15 s + 1)"]
-    PRE --> LQR
-    subgraph CTRL["Controlador SIMO (ESP32)"]
+    PRE --> L1
+    subgraph CTRL["Cascada de PID (ESP32 del carro)"]
         direction TB
-        LQR["LQR + integral<br/>p_raw = v_eq − K1·x"]
-        EST["Estimadores<br/>ω̂ = s/(0.04 s + 1)·θ<br/>v̂_fan = u/(0.15 s + 1)"]
-        SUP["Supervisor de distancia<br/>mueve d_nom"]
-        EST --> LQR
-        LQR -- "p_raw" --> SUP
-        SUP -- "d_nom" --> LQR
+        L1["Lazo 1: PID de ángulo<br/>Kp, Ki, Kd·Ns/(s+N)"]
+        L2["Lazo 2: PI de punto medio<br/>banda 15–65 %"]
+        L3["Lazo 3: PID de posición<br/>banda muerta"]
+        L1 -- "u_raw" --> L2
+        L2 -- "d_ref" --> L3
     end
-    LQR -- "u_PWM sat 10–90 %" --> FAN["Ventilador<br/>1/(0.15 s + 1)"]
+    L1 -- "u_PWM sat 10–90 %" --> FAN["Ventilador<br/>1/(0.15 s + 1)"]
     FAN -- "v_fan" --> AERO["Aerodinámica<br/>τ = k_m·v_fan·(d0/d)²"]
     AERO -- "τ_aero" --> GATE["Compuerta colgante<br/>1/(J s² + b s + m g l cosθ_eq)"]
     GATE -- "θ" --> POT["Potenciómetro + ADC<br/>3.3 V · 12 bits"]
-    POT -- "θ_meas" --> LQR
-    POT -- "θ_meas" --> EST
-    LQR -- "d_ref" --> CARPID["PID de posición<br/>banda muerta ±5 mm"]
-    CARPID -- "F" --> CAR["Carro<br/>1/(s (m s + b))"]
+    POT -- "θ_meas" --> L1
+    L3 -- "F" --> CAR["Carro<br/>1/(s (m s + b))"]
     CAR -- "d" --> AERO
     CAR -- "a_x" --> IMU["IMU<br/>sesgo + ruido"]
     IMU -- "a_meas" --> KAL["Kalman<br/>entradas F y a_meas"]
-    CARPID -- "F" --> KAL
-    KAL -- "d̂" --> LQR
-    KAL -- "d̂ y v̂" --> CARPID
+    L3 -- "F" --> KAL
+    KAL -- "d̂ y v̂" --> L3
 ```
 
-### 6.2 Estructura interna del controlador
+### 6.2 Lazo 1 por dentro
 
 ```mermaid
-flowchart TB
-    subgraph IN["Entradas"]
-        TH["θ_meas (ADC)"]
-        REF["θ_ref (prefiltrada)"]
-        DEST["d̂ (IMU + Kalman)<br/>o d real si usar_imu = 0"]
-    end
-    TH --> OM["ω̂ = s/(τ_w s + 1)·θ_meas<br/>τ_w = 0.04 s"]
-    UPWM["u_PWM saturado"] --> VF["v̂_fan = u/(τ_fan s + 1)"]
-    TH --> ERR["e = θ_meas − θ_ref"]
-    REF --> ERR
-    ERR --> AW["Integrador condicionado<br/>integra si |e| menor que 5° y PWM sin saturar<br/>x_i entre −2 y 2"]
-    OM --> X["Vector de estado<br/>x = e, ω̂, v̂_fan − v_eq, 100·(d̂ − d_nom), x_i"]
-    VF --> X
-    DEST --> X
-    ERR --> X
-    AW --> X
-    SCH["Tabla de ganancias K(θ_ref, d_nom)<br/>15 ángulos × 9 distancias"] --> LAW["u = −K·x"]
-    X --> LAW
-    VEQ["Feedforward<br/>v_eq = m g l sin θ_ref / (k_m (d0/d_nom)²)"] --> SUMP["p_raw = v_eq + u1"]
-    LAW --> SUMP
-    SUMP --> SATP["Saturación 10–90 %"]
-    SATP --> UPWM
-    SUMP --> SUPV["Supervisor"]
-    SUPV --> DNOM["d_nom (integrador, 5–25 cm)"]
-    DNOM --> SCH
-    DNOM --> VEQ
-    LAW --> DREF["d_ref = d_nom + u2/100"]
-    DNOM --> DREF
-    DREF --> SATD["Saturación 5–25 cm"]
-    SUMP -. "p_raw (anti-windup)" .-> AW
+flowchart LR
+    REF["θ_ref"] --> E(("Σ"))
+    TH["θ_meas"] -- "−" --> E
+    E --> KP["K_p"]
+    E --> SI(("Σ"))
+    SI --> INT["1/s"] --> KI["K_i"]
+    TH --> D["−K_d·N s/(s + N)"]
+    KP --> S(("Σ"))
+    KI --> S
+    D --> S
+    S -- "u_raw" --> SAT["sat 10–90 %"]
+    SAT -- "u_PWM" --> OUT["ventilador"]
+    SAT --> AW(("Σ"))
+    S -- "−" --> AW
+    AW --> KT["K_t/K_i"] --> SI
+    S -- "u_raw" --> L2["lazo 2"]
 ```
 
-### 6.3 Planta linealizada con funciones de transferencia ($35^\circ$, 10 cm)
+### 6.3 Lazo 2 por dentro
+
+```mermaid
+flowchart LR
+    U["u_raw"] --> CL["sat −10…130 %"] --> F["1/(0.5 s + 1)"]
+    F --> DZ["zona muerta<br/>15–65 %"]
+    DZ --> KP["K_p,m"]
+    DZ --> INT["K_i,m/s<br/>limitado"]
+    KP --> S(("Σ"))
+    INT --> S
+    S --> SAT["sat (d_ini − 25 cm … d_ini − 7 cm)"]
+    SAT -- "Δd [cm]" --> DR["d_ref = d_ini − Δd/100"]
+    DR --> L3["lazo 3"]
+```
+
+### 6.4 Planta linealizada con funciones de transferencia ($35^\circ$, 10 cm)
 
 ```mermaid
 flowchart LR
@@ -722,8 +607,6 @@ flowchart LR
     GD --> S
     S --> GP["1 / (s² + 5 s + 60.27)"]
     GP --> TH["δθ"]
-    TH --> INT["1/s"]
-    INT --> XI["x_i"]
 ```
 
 ---
@@ -732,25 +615,27 @@ flowchart LR
 
 | Archivo | Función |
 |---|---|
-| `init_parametros.m` | Única fuente de parámetros; calcula las tablas $K$ (135 × 10), el observador de Kalman y los ajustes del supervisor |
-| `modelo_miso_compuerta.slx` | Modelo no lineal: carro con IMU, ventilador, compuerta, sensor/ADC, lazo del carro, controlador SIMO con supervisor |
-| `lqr_simo.m` | Diseño y simulación no lineal del LQR SIMO frente al control de solo ventilador |
-| `simular_sistema.m` | Comparación PID / LQR+I / loop shaping (solo ventilador) con el carro que retrocede |
-| `sintonizar_loop_shaping.m` | Sintonía reproducible del PID y del compensador robusto |
-| `diseno_polos_ceros.m` | Polos, ceros y márgenes de los tres controladores de solo ventilador |
+| `init_parametros.m` | Única fuente de parámetros: planta, sensores, Kalman y ganancias de los tres lazos |
+| `pid_cascada.m` | Simulación no lineal de la cascada frente al lazo 1 solo, en tres escenarios, con métricas y gráficas |
+| `diseno_polos_ceros.m` | Análisis lineal de los tres lazos: márgenes del lazo 1 en todo el rango $(\theta, d)$, polos del lazo 3, lazo 2 linealizado, LGR y Bode |
+| `crear_controlador_pid.m` | Reconstruye el subsistema del controlador de `modelo_miso_compuerta.slx` como `Controlador_PID` (lazos 1 y 2 con bloques básicos) |
+| `modelo_miso_compuerta.slx` | Modelo no lineal: carro con IMU, ventilador, compuerta, sensor/ADC, lazo del carro y controlador |
+| `exportar_pid_c.m` | Genera `pid_params.h` (ganancias de los tres lazos) para el firmware del carro |
 | `gui_simulacion.m` | Interfaz gráfica para cambiar parámetros y simular el modelo |
-| `gui_esp32.m` | Interfaz en tiempo real con el hardware (Estación Base ESP32 por UART) |
-| `exportar_lqr_c.m` | Genera `lqr_tablas.h` (las 135 ganancias $K$ y los parámetros del controlador) para el firmware del carro |
-| `animar_sistema.m` | Cinemática animada del sistema (mp4, gif y PNG) |
+| `gui_animacion.m` / `animar_sistema.m` | Cinemática animada del sistema (mp4, gif y PNG) |
+| `gui_esp32.m` | Interfaz en tiempo real con el hardware (estación base ESP32 por UART) |
+| `polosandzero_car.m` | LGR del PID del carro variando $K_p$ |
 
 ```matlab
-run('init_parametros.m')          % parámetros y tablas K
-lqr_simo                           % diseño y simulación no lineal (SIMO vs solo ventilador)
-simular_sistema                    % comparación PID / LQR+I / loop shaping
-sintonizar_loop_shaping            % sintonía de PID y compensador (tarda varios minutos)
+run('init_parametros.m')          % parámetros y ganancias de los tres lazos
+pid_cascada                        % simulación no lineal de la cascada
+diseno_polos_ceros                 % márgenes, polos y LGR de cada lazo
+crear_controlador_pid              % (una vez) pone la cascada en modelo_miso_compuerta.slx
 gui_simulacion                     % interfaz gráfica sobre modelo_miso_compuerta.slx
 ani.escenario = 'carro_lejos'; animar_sistema   % animación del sistema
 ```
+
+En el firmware, `code/C/test/test_control.c` prueba la misma ley de control en lazo cerrado contra la compuerta no lineal, a 100 Hz y con el retardo de ESP-NOW (ver `code/C/README.md`).
 
 ---
 
@@ -761,15 +646,15 @@ Hay dos placas ESP32 (ESP32-WROOM DevKit), cada una con su propio firmware en `c
 | Placa | Proyecto | Qué hace |
 |---|---|---|
 | **Estación base** | `code/C/esp32_base_potenciometro` | Lee el potenciómetro (ángulo) a 100 Hz y lo envía al carro por ESP-NOW; pasa la telemetría a MATLAB por USB |
-| **Carro** | `code/C/esp32_carro_control` | Ejecuta el **LQR+I SIMO** (§5) a 100 Hz, estima la distancia con la IMU y mueve ventilador y motores |
+| **Carro** | `code/C/esp32_carro_control` | Ejecuta la **cascada de PID** (§5) a 100 Hz, estima la distancia con la IMU y mueve ventilador y motores |
 
 El control corre completo en el carro: MATLAB no calcula nada en tiempo real. La interfaz `gui_esp32` solo lee la telemetría y envía la consigna de ángulo y el encendido de los actuadores, y el sistema sigue funcionando aunque se cierre.
 
-Si cambias pesos o parámetros en `init_parametros.m`, regenera las ganancias del firmware y vuelve a cargar el carro:
+Si cambias ganancias o parámetros en `init_parametros.m`, regenera `pid_params.h` y vuelve a cargar el carro:
 
 ```matlab
 cd code/MATLAB
-exportar_lqr_c
+exportar_pid_c
 ```
 
 Cada bloque de comandos de esta sección tiene un botón de copiar en GitHub (esquina superior derecha del bloque). Los comandos son para **PowerShell en Windows**.
@@ -956,10 +841,10 @@ idf.py -p COM5 erase-flash
 ## 9. Limitaciones y trabajo futuro
 
 1. **$k_m$ es un supuesto.** El torque aerodinámico real es cuadrático en la velocidad del chorro; el modelo lo aproxima como lineal en $v_{fan}$. Falta calibrar $k_m$ (y su dependencia con el PWM) con el ventilador real.
-2. **Ventilador mucho más débil que el supuesto:** con una caída del 70 % el supervisor acerca el carro a 8 cm y el ángulo se recupera 1 s después de terminar la caída; no se probaron caídas mayores, en las que el carro llegaría al tope de 5 cm. Mientras el error supera $5^\circ$ la integral no actúa, así que la recuperación depende del supervisor. Un estimador en línea de $k_m$ lo haría más robusto.
+2. **Ventilador mucho más débil que el supuesto:** con una caída del 75 % el lazo 2 lleva el carro a su límite de 7 cm y la compuerta se desvía hasta $10^\circ$ antes de recuperarse. Con caídas mayores el ventilador queda saturado y el ángulo no se alcanza: el lazo 2 no acerca más el carro para no quitarle margen al lazo 1.
 3. **Error de $\hat d$.** La IMU sin medición de posición deja un offset constante en $\hat d$ del orden de 1–2 mm.
-4. **Lazo del carro.** El diseño usa $\tau_{car} = 0.8\text{ s}$; el lazo real tiene $`\tau_{63\%} \approx 0.94\text{ s}`$ y la banda muerta de $\pm5\text{ mm}$ no está en el modelo lineal.
+4. **Lazo del carro.** El análisis lineal del lazo 2 usa el lazo 3 cerrado; la banda muerta de $\pm5\text{ mm}$ (10 mm en el firmware) y la zona muerta de los motores no están en el modelo lineal.
 5. **Aire a lo largo del ángulo.** El modelo no incluye la variación del torque con $\theta$ (área expuesta e incidencia del chorro).
-6. **Validación con hardware pendiente.** El LQR+I ya corre en el ESP32 del carro (Euler a 100 Hz, `lqr_simo.c`). En una simulación equivalente en MATLAB con 1 ciclo de retardo del ángulo (base → ESP-NOW → carro), el escalón a $35^\circ$ sube el sobrepico de $0.9^\circ$ a $2.5^\circ$ (PWM máx. 73 %). Falta probarlo con el carro, la IMU y el ventilador reales.
-7. **Comparativa de solo ventilador.** `simular_sistema.m` conserva el LQR+I de 3 estados por razones de comparación; su margen real con el actuador es bajo (§4.3) y no debe usarse como diseño final.
+6. **Validación con hardware pendiente.** La cascada corre en el ESP32 del carro (Euler a 100 Hz, `pid_cascada.c`). Con un ciclo de retardo del ángulo (base → ESP-NOW → carro), la prueba `test_control.c` da un sobrepico de $0.33^\circ$ a $35^\circ$/10 cm y de $8.5^\circ$ en el peor caso de $60^\circ$/7 cm. Falta probarla con el carro, la IMU y el ventilador reales.
+7. **Robustez del lazo 1 con el carro cerca.** El mismo PID se usa en todo el rango; con el carro a 7 cm y la compuerta a 60° el margen de fase baja a $\approx 28^\circ$. Si en el hardware real hiciera falta más margen, se puede subir `mr_d_min` (el lazo 2 dejaría de acercar tanto el carro) o bajar `pid_Kp`.
 

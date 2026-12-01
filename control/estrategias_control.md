@@ -1,4 +1,4 @@
-# Estrategias de Control: Compuerta (LQR+I SIMO) y Plataforma Móvil con IMU
+# Estrategias de Control: Compuerta y Plataforma Móvil con PID en Cascada
 
 ## Enlaces del Grafo
 
@@ -46,44 +46,76 @@ $$G_{total}(s) = \frac{V_{pot}(s)}{\delta u(s)} = \left(\frac{1}{\tau_{fan}s + 1
 
 ---
 
-## 2. Estrategia: Control Óptimo LQR con Acción Integral ($LQR+I$)
+## 2. Estrategia: tres PID en cascada
 
-### 2.1 Espacio de Estados Aumentado
-Vector de estados: $x(t) = [\delta \theta, \; \delta \dot{\theta}, \; x_i]^T$, donde $\dot{x}_i = \theta(t) - \theta_{ref}$:
+Por requisito del curso, el control usa solo PID (no se permiten LQR, $H_\infty$ ni otros métodos por encima del PID). El problema tiene **una variable medida** ($\theta$) y **dos actuadores** (PWM del ventilador y posición del carro). Por eso se resuelve con tres PID en serie. El lazo que coordina los dos actuadores (lazo 2) es el más lento, para no pelear con los otros dos:
 
-$$A_a = \begin{bmatrix} 0 & 1 & 0 \\ -\frac{m_g g \ell_c \cos(\theta_{eq})}{J_g} & -\frac{b_c}{J_g} & 0 \\ 1 & 0 & 0 \end{bmatrix}, \quad B_a = \begin{bmatrix} 0 \\ \frac{k_m(d)}{J_g} \\ 0 \end{bmatrix}, \quad C_a = \begin{bmatrix} 1 & 0 & 0 \end{bmatrix}$$
+```mermaid
+flowchart LR
+    R["θ_ref"] --> PF["Prefiltro<br/>1/(0.15 s + 1)"]
+    PF --> L1["Lazo 1<br/>PID de ángulo"]
+    L1 -- "u_PWM 10–90 %" --> FAN["Ventilador +<br/>compuerta"]
+    L1 -- "u_raw (demanda)" --> L2["Lazo 2<br/>PI de punto medio"]
+    L2 -- "d_ref" --> L3["Lazo 3<br/>PID de posición"]
+    L3 -- "u_car" --> CAR["Carro"]
+    CAR -- "d" --> FAN
+    FAN -- "θ (potenciómetro)" --> L1
+    CAR -- "d̂ (IMU + Kalman)" --> L3
+```
 
-### 2.2 Optimización Cuadrática
-$$J = \int_0^\infty \left( x^T Q x + R \cdot \delta u^2 \right) dt$$
-* $Q = \text{diag}([q_\theta, \; q_\omega, \; q_{int}])$, $R > 0$.
-* Ganancia: $K_{LQR} = \text{lqr}(A_a, B_a, Q, R)$.
-* Ley de control:
-  $$u(t) = \text{sat}_{[10, 90]}\left( u_{eq} - K_{LQR} x(t) \right)$$
-* Se implementa **Gain Scheduling** interpolando las ganancias según $\theta_{eq}$.
+| Lazo | Entrada → salida | Tipo | Escala de tiempo |
+|---|---|---|---|
+| 1 | $\theta_{ref} - \theta_{meas} \to u_{PWM}$ | PID, D sobre la medida, anti-windup por *back-calculation* | ~1 s (asentamiento a $\pm1^\circ$ en 1.3 s) |
+| 2 | demanda de PWM $\to d_{ref}$ | PI con zona muerta (*mid-ranging*) | varios segundos |
+| 3 | $\hat d - d_{ref} \to u_{car}$ | PID, D sobre la velocidad estimada, banda muerta | ~1 s ($\tau_{63\%} \approx 0.94$ s) |
 
----
+### 2.1 Lazo 1: PID de ángulo
 
-### 2.3 Extensión a Dos Salidas del Controlador (SIMO: $u_{PWM}$ y $d_{ref}$)
+$$u_{raw} = K_p\,e + K_i\!\int e\,dt - K_d\,\frac{N s}{s+N}\,\theta_{meas}, \qquad e = \theta_{ref} - \theta_{meas}, \qquad u_{PWM} = \text{sat}_{[10,\,90]}(u_{raw})$$
 
-El controlador recibe solo $\theta_{meas}$ y entrega dos salidas, $u = [\delta u_{PWM}, \; \delta d_{ref}]^T$. Estados: $x = [\delta\theta, \; \delta\omega, \; \delta v_{fan}, \; \delta d, \; x_i]^T$, con el lazo interno del carro aproximado como primer orden ($\tau_{car}$).
+* $K_p = 15\ \%/\text{rad}$, $K_i = 100\ \%/(\text{rad·s})$, $K_d = 2.5\ \%\text{·s/rad}$, $N = 30\text{ rad/s}$.
+* **Derivada sobre la medida**, no sobre el error: un escalón de consigna no produce un pico de PWM. El filtro $N$ limita el ruido de cuantización del ADC.
+* **Anti-windup por back-calculation:** el integrador recibe además $\frac{K_t}{K_i}(u_{PWM} - u_{raw})$ con $K_t = 10\text{ s}^{-1}$, así que deja de cargarse mientras el PWM está saturado.
+* **Sin prealimentación de gravedad:** se probó sumar $u_{eq}(\theta_{ref})$ y el sobrepico subía de $0.2^\circ$ a $16$–$19^\circ$. La integral se encarga del PWM de sostenimiento.
+* **Sintonía:** búsqueda sobre la simulación no lineal de los escalones de 20°, 35° y 60° y del pulso de perturbación, con dos restricciones: $PM \ge 45^\circ$ y $M_s \le 1.7$ en el punto nominal, y estabilidad de 6 a 25 cm. Resultado en (35°, 10 cm): $PM = 81^\circ$ y $M_s = 1.43$. En el peor punto del rango de trabajo (60°, 7 cm, ganancia aerodinámica ×2): $PM \approx 28^\circ$ y $GM \approx 10$ dB.
+* La sintonía anterior ($K_p = 10.7$, $K_i = 128.8$, $K_d = 1.65$) daba un sobrepico de $8.8^\circ$ a 60° y perdía margen de ganancia con el carro cerca. Por eso se cambió.
 
-Linealizando $\tau_{aero} = k_m \, v_{fan} \, (d_0/d)^2$ alrededor de $(v_{eq}, d_{eq})$:
-$$k_v = k_m \left(\frac{d_0}{d_{eq}}\right)^2, \qquad g_d = -\frac{2 \, k_m \, v_{eq} \, d_0^2}{J_g \, d_{eq}^3} \; (<0: \text{alejar el carro reduce el torque})$$
+### 2.2 Lazo 2: PI de punto medio (mid-ranging)
 
-$$A = \begin{bmatrix} 0 & 1 & 0 & 0 & 0 \\ -\frac{m_g g \ell_c \cos\theta_{eq}}{J_g} & -\frac{b_c}{J_g} & \frac{k_v}{J_g} & g_d & 0 \\ 0 & 0 & -\frac{1}{\tau_{fan}} & 0 & 0 \\ 0 & 0 & 0 & -\frac{1}{\tau_{car}} & 0 \\ 1 & 0 & 0 & 0 & 0 \end{bmatrix}, \quad B = \begin{bmatrix} 0 & 0 \\ 0 & 0 \\ \frac{1}{\tau_{fan}} & 0 \\ 0 & \frac{1}{\tau_{car}} \\ 0 & 0 \end{bmatrix}$$
+Coordina los dos actuadores sin ningún método multivariable. El ventilador es el actuador rápido y el carro el lento. El lazo 2 mueve el carro para que la demanda del ventilador vuelva a una banda cómoda:
 
-* Ganancia: $K = \text{lqr}(A, B, Q, R) \in \mathbb{R}^{2 \times 5}$, con $R = \text{diag}(r_{PWM}, r_d)$.
-* El reparto del esfuerzo entre ventilador y carro lo fijan $R$ y $\tau_{car}$ (propuesta: carro bastante más lento que el ventilador); a verificar y sintonizar en simulación.
-* Solo $\theta$ se mide directamente con el potenciómetro: $\omega$ y $v_{fan}$ requieren observador, y $d$ viene de la IMU con Kalman.
+$$e_m = \text{zm}_{[15,\,65]}\big(\bar u\big), \qquad \bar u = \frac{1}{0.5 s + 1}\,\text{sat}_{[-10,\,130]}(u_{raw}), \qquad \Delta d = K_{p,m}\,e_m + K_{i,m}\!\int e_m\,dt, \qquad d_{ref} = d_{ini} - \Delta d$$
 
-* **El carro se mueve cuando hace falta (`Supervisor_d`):** el punto de operación de distancia $d_{nom}$ no es fijo. Si el PWM demandado supera el 70 %, $d_{nom}$ **avanza** (hasta 5 cm/s, proporcional al exceso); si cae por debajo del mínimo (10 %), el ventilador 'sobra' y $d_{nom}$ se **aleja**; si queda bajo el 20 % regresa a 1 cm/s hacia $d_{ini}$. Las ganancias $K$ se programan sobre $(\theta_{ref}, d_{nom})$ (rejilla $15\times 9$, $d\in[5,25]\text{ cm}$). La orden de PWM se satura en $[10\%, 90\%]$ y la integral del error solo acumula con $|e| < 5^\circ$ y con el PWM sin saturar (anti-windup), lo que evita el sobrepico. Con $\theta_{ref} = 8^\circ$ (por debajo de lo que alcanza el 10 % mínimo a 10 cm, $\approx 11.8^\circ$) el carro se aleja a 13.9 cm y la compuerta llega a $8^\circ$; con el carro arrancando a 18–22 cm el ventilador solo no puede levantar la compuerta: el carro se acerca a unos 14.6 cm y el PWM llega al 90 % mientras sube.
-* **Rendimiento en el `.slx`** (escalón $0^\circ \to 35^\circ$, carro a 10 cm, referencia prefiltrada con $\tau_{ref}=0.15\text{ s}$): subida (10–90 %) 0.41 s, sobrepico $0.9^\circ$, asentamiento a $\pm 1^\circ$ en 0.59 s, error final $0.01^\circ$, PWM máximo 65 %, rizado del PWM de $\approx 4\%$ pico a pico por la cuantización del ADC. Pulsos de $\pm 5\text{ mN·m}$ durante 3 s se absorben (error final $0.01^\circ$, desviación máxima hasta $12.7^\circ$). **Reservas:** el modelo de primer orden con $\tau_{car}$ de `lqr_simo.m` es optimista a la escala de la banda muerta de $\pm 5\text{ mm}$; con un ventilador real mucho más débil que el supuesto ($\le 40\%$) la recuperación es lenta (decenas de segundos) porque la integral no actúa con errores mayores de $5^\circ$ y el supervisor solo avanza cuando el PWM pasa del 70 %. Sigue pendiente validar con el carro y la IMU reales.
+* $\text{zm}_{[a,b]}$ es una zona muerta: vale 0 dentro de $[a,b]$, así que **el carro no se mueve si el ventilador trabaja entre 15 % y 65 %**.
+* Si la demanda pasa del 65 % (ventilador cerca de saturar), $e_m > 0$ y el carro **se acerca**. Si baja del 15 % (la consigna está por debajo de lo que da el PWM mínimo), el carro **se aleja**.
+* Se usa la demanda $u_{raw}$, antes de saturar: así el lazo sabe cuánto le falta al ventilador aunque esté en el 90 %.
+* $K_{p,m} = 0.04\text{ cm/\%}$ y $K_{i,m} = 0.05\text{ cm/(\%·s)}$. La integral está limitada para que $d_{ref} \in [7, 25]\text{ cm}$: el lazo 2 no acerca el carro a menos de 7 cm, porque más cerca la ganancia aerodinámica le quita demasiado margen al lazo 1.
+* Con los motores deshabilitados, el lazo 2 queda retenido (no acumula una consigna que el carro no puede cumplir).
+* Linealizando: en régimen $u = u_{eq} \propto (d/d_0)^2$, así que acercar 1 cm baja la demanda en $2u_{eq}/d \approx 5.6\ \%/\text{cm}$ a 35°. El lazo 2 ve esa ganancia en serie con el lazo 3 y el filtro, y cruza muy por debajo del lazo 1 (separación de escalas).
+
+### 2.3 Rendimiento (simulación no lineal, `pid_cascada.m`)
+
+Compuerta y carro no lineales, ADC de 12 bits, referencia prefiltrada:
+
+| Escenario | Resultado |
+|---|---|
+| Escalón 0 → 20° / 35° / 60° | sobrepico 0.16° / 0.24° / 2.1°; asentamiento a $\pm 1^\circ$ en 1.2 / 1.3 / 2.0 s |
+| Pulso de 1 mN·m (1 s) a 35° | desviación máxima 4.4°, vuelve a la consigna |
+| Consigna de 8° (menor que el mínimo con PWM 10 % a 10 cm, ≈11.8°) | el carro se aleja a 13.9 cm y la compuerta llega a 7.9° |
+| El ventilador pierde el 70 % de fuerza | el carro se acerca a 7.3 cm; el ángulo vuelve a 35.0° |
+| El ventilador pierde el 75 % de fuerza | el carro llega al límite de 7 cm, desviación máxima 10°, vuelve a 35.0° |
+| Carro arrancando a 20 cm (el ventilador solo no alcanza) | el carro se acerca a ~14 cm |
+
+**Reservas.**
+* Estas cifras salen de la simulación con la distancia real. El `.slx` añade la IMU y el Kalman.
+* En el ESP32 (100 Hz, con un ciclo de retardo por ESP-NOW), la prueba `test_control.c` da un sobrepico de 0.33° a 35°/10 cm y de 8.5° en el peor caso de 60°/7 cm. El lazo sigue estable y converge.
+* Falta validar con el ventilador y el carro reales.
 
 ---
 
 ## 3. Control del Carro y Odometría por IMU (Arranque a 10 cm)
 
-El carro cuenta con un lazo interno que regula su posición; su referencia $d_{ref}$ es la segunda salida del controlador SIMO (ver [[arquitectura_sistema]], sección 1.1):
+El carro cuenta con un lazo interno que regula su posición (lazo 3 de la cascada); su referencia $d_{ref}$ la fija el PI de punto medio (lazo 2, sección 2.2):
 
 ### 3.1 Estimación de Distancia por IMU
 Partiendo de $d_0 = 10\text{ cm}$:
@@ -92,7 +124,7 @@ Partiendo de $d_0 = 10\text{ cm}$:
 3. La distancia instantánea hacia la compuerta es:
    $$\hat{d}(t) = 10\text{ cm} - \int_0^t \hat{v}(\tau) d\tau = 10\text{ cm} - \Delta \hat{x}(t)$$
 
-### 3.2 Control PID de Distancia del Carro
+### 3.2 Lazo 3: PID de Distancia del Carro
 Convención: $\Delta x>0$ es avanzar (reduce $d$) y $e_a = \hat{d} - d_{ref}$, de modo que $e_a>0$ pide avanzar. Con banda muerta de $\pm 5\text{ mm}$ sobre $e_a$ y derivada sobre la velocidad estimada $\hat v$ (la entrega el Kalman, sin derivar ruido):
 $$u_{car}(t) = \text{sat}_{[-100, 100]}\left( K_{p,d}\, e_a(t) + K_{i,d} \int_0^t e_a(\tau) d\tau - K_{d,d}\, \hat{v}(t) \right), \qquad F_{trac} = \frac{u_{car}}{100}\, F_{max}$$
 * Si $\hat{d} > d_{ref}$: el carro avanza hacia la compuerta ($\Delta x > 0$).

@@ -52,7 +52,8 @@ d_min        = 0.05;     % [m] distancia minima permitida (5 cm)
 d_max        = 0.25;     % [m] distancia maxima permitida (25 cm)
 car_deadband = 0.005;    % [m] banda muerta del lazo de posicion (+/-5 mm)
 
-% PID de posicion del carro (u_car en % de empuje maximo; positivo = avanzar):
+% Lazo 3 de la cascada: PID de posicion del carro (u_car en % de empuje maximo; positivo = avanzar).
+% La derivada actua sobre la velocidad estimada (no sobre el error) y hay banda muerta de car_deadband.
 car_Kp = 130;            % [%/m]
 car_Ki = 10;             % [%/(m*s)]
 car_Kd = 5;              % [%*s/m]
@@ -66,7 +67,7 @@ imu_Ts        = 0.01;    % [s]
 obs_qv        = 0.5;     % covarianza de proceso para velocidad
 obs_qb        = 1.0;     % covarianza de proceso para sesgo
 
-%% Condiciones Iniciales, Referencia y Parametros del Controlador SIMO
+%% Condiciones Iniciales y Referencia
 theta_ref_deg = 35.0;    % [deg] angulo de consigna deseado
 theta0_deg    = 0.0;     % [deg] angulo inicial 
 t_sim         = 10.0;    % [s] tiempo de simulacion
@@ -79,25 +80,32 @@ fan_dur       = 12.0;    % [s] duracion de la rampa de degradacion
 gov_deg       = 90.0;    % [deg] gobernador de referencia: theta_ref <= theta_medida + gov_deg
                          %       (levanta la compuerta suave desde el suelo; 90 = desactivado)
 
-% Supervisor de distancia:
-sup_v_hi = 70;           % [%]    si el PWM demandado supera este umbral, el carro AVANZA
-sup_v_lo = 20;           % [%]    si queda por debajo, el carro vuelve hacia d_ini
-sup_adv  = 5;            % [cm/s] velocidad maxima del punto de operacion al acercarse
-sup_ret  = 1;            % [cm/s] velocidad de regreso hacia d_ini
-xi_lim   = 2.0;          % [rad*s] limite de la integral del error (autoridad ~ |K15|*xi_lim en % de PWM);
-                         %         la integral se congela si el PWM satura empujando en la misma direccion
-xi_band_deg = 5.0;      % [deg]  la integral del error solo acumula con |error| < xi_band_deg (evita sobrepico en la subida)
+%% Control por PID en cascada (ver pid_cascada.m y diseno_polos_ceros.m)
+% Tres PID en serie, del mas rapido al mas lento:
+%   Lazo 1  PID de angulo:      theta_ref - theta_meas  ->  u_PWM del ventilador
+%   Lazo 2  PI de punto medio:  u_PWM (demanda del lazo 1)  ->  d_ref del carro
+%   Lazo 3  PID de posicion:    d_ref - d_est  ->  u_car de los motores (seccion "Carro Movil")
 
-% LQR+I SIMO: x = [d_theta; omega; d_v_fan; d_d(cm); x_i], u = [d_u_PWM; d_d_ref(cm)]
-tau_car   = 0.8;         % [s]
-v_car_max = 0.75;        % [m/s]
-q_th      = 10000;       % peso de d_theta   [1/rad^2]
-q_om      = 60;          % peso de omega
-q_d       = 0.5;         % peso de d_d       [1/cm^2]
-q_xi      = 10000;       % peso de la integral del error
-r_pwm     = 0.02;        % peso de d_u_PWM   [1/%^2]
-r_d       = 1.0;         % peso de d_d_ref   [1/cm^2] (r_d alto => carro casi inactivo)
-tau_w     = 0.04;        % [s] filtro de la derivada que estima omega a partir del ADC
+% Lazo 1: PID de angulo. Paralelo, derivada sobre la medida con filtro N y anti-windup por
+% back-calculation (tracking). Sintonizado sobre la simulacion no lineal (pid_cascada.m):
+% sobrepico <= 2 deg de 20 a 60 deg; PM 81 deg y Ms 1.43 en (35 deg, 10 cm); PM >= 28 deg y
+% GM >= 10 dB en el peor caso del rango de trabajo (60 deg, 7 cm).
+pid_Kp = 15.0;           % [%/rad]
+pid_Ki = 100.0;          % [%/(rad*s)]
+pid_Kd = 2.5;            % [%*s/rad]
+pid_N  = 30.0;           % [rad/s] polo del filtro de la derivada (limita el ruido del ADC)
+pid_Kt = 10.0;           % [1/s]   ganancia de tracking del anti-windup (back-calculation)
+
+% Lazo 2: PI de punto medio (mid-ranging). Mantiene la demanda de PWM dentro de
+% [mr_u_lo, mr_u_hi]: si el ventilador no alcanza acerca el carro, si sobra lo aleja.
+% Dentro de la banda la integral se congela y el carro no se mueve.
+mr_u_lo  = 15;           % [%]  por debajo, el carro se aleja (theta_ref menor que el minimo con 10 %)
+mr_u_hi  = 65;           % [%]  por encima, el carro se acerca (ventilador cerca de saturar)
+mr_tau   = 0.5;          % [s]  filtro de la demanda de PWM (separa este lazo del lazo 1)
+mr_Kp    = 0.04;         % [cm/%]
+mr_Ki    = 0.05;         % [cm/(%*s)]
+mr_d_min = 0.07;         % [m]  el lazo 2 no acerca el carro a menos de esto (margen del lazo 1)
+mr_u_clip = [-10 130];   % [%]  recorte de la demanda antes del filtro
 
 % Perturbacion externa de torque sobre la compuerta (pulso rectangular):
 pert_tau_mNm = 0.5;      % [mN*m] amplitud (0 = sin perturbacion)
@@ -128,7 +136,7 @@ clear ovr fn_ovr i_ovr
 theta_ref = deg2rad(theta_ref_deg);
 theta0    = deg2rad(theta0_deg);
 d_ini     = d_ini_cm / 100;      % [m] distancia inicial real del carro
-d_eq      = d_ini;               % [m] distancia nominal de linealizacion del SIMO
+d_eq      = d_ini;               % [m] distancia nominal de linealizacion
 
 % Observador de Kalman de la IMU: estados [v_adv; sesgo], entradas [F; a_meas]
 R_obs  = imu_noise_pow / imu_Ts;
@@ -159,99 +167,27 @@ B_p = [0; b2];
 C_p = [1, 0];
 D_p = 0;
 
-%% --- 9. PID rapido (solo ventilador) ---
-% Sintonizado por optimizacion directa sobre el lazo lineal CON el ventilador (ver
-% sintonizar_loop_shaping.m): minimiza el ITAE del escalon con sobrepico <= 2 % y PM >= 50 deg.
-% El diseno anterior por asignacion de polos ya no sirve: con la compuerta colgante (planta
-% estable, polos -2.5 +/- 7.35j) los polos objetivo lentos daban ganancias negativas.
-% Resultado: subida 0.38 s, sobrepico 2 %, PM 66 deg, Ms 1.5; estable con el carro de 5 a 20 cm.
-pid_Kp = 10.701;
-pid_Ki = 128.763;
-pid_Kd = 1.646;
-pid_N  = 30.0; % [rad/s] polo de filtrado derivativo (estrategias_control.md: N ~ 30)
-
+%% --- 9. Magnitudes derivadas de la cascada ---
+% Funciones de transferencia lineales en (theta_ref, d_ini): usadas por diseno_polos_ceros.m
+G_fan   = tf(1, [fan_tau, 1]);                                  % u_PWM -> v_fan
+G_comp  = tf(k_m*(d0/d_ini)^2/J_g, [1, -a22, -a21]);            % v_fan -> theta [rad/%]
+C_theta = pid(pid_Kp, pid_Ki, pid_Kd, 1/pid_N);                 % lazo 1 (Tf = 1/N)
+C_mr    = pid(mr_Kp, mr_Ki);                                    % lazo 2 [cm/%]
 ceros_pid = roots([pid_Kd, pid_Kp, pid_Ki]);
-
-%% --- 10. Diseno del Controlador 2: LQR con Accion Integral (LQR+I) y Gain Scheduling ---
-A_aug = [A_p, [0; 0]; 1, 0, 0];
-B_aug = [B_p; 0];
-
-Q_lqr = diag([q_th, q_om, q_xi]);   % mismos pesos que el SIMO (version de solo ventilador)
-R_lqr = r_pwm;
-
-[K_lqr_nom, P_ricc, autovalores_lqr] = lqr(A_aug, B_aug, Q_lqr, R_lqr);
-
-theta_grid_deg = 10:5:80;
-nG = numel(theta_grid_deg);
-K_tab = zeros(nG, 3);
-ueq_tab = zeros(nG, 1);
-
-for iG = 1:nG
-    th_g = deg2rad(theta_grid_deg(iG));
-    a21_g = -(m_g * g * l_c * cos(th_g)) / J_g;
-    A_g = [0, 1, 0; a21_g, a22, 0; 1, 0, 0];
-    K_tab(iG, :) = lqr(A_g, B_aug, Q_lqr, R_lqr);
-    ueq_tab(iG)  = (m_g * g * l_c * sin(th_g)) / k_m;
-end
-
-K_lqr = interp1(theta_grid_deg, K_tab, min(max(theta_ref_deg, 10), 80), 'linear');
-u_eq  = interp1(theta_grid_deg, ueq_tab, min(max(theta_ref_deg, 10), 80), 'linear');
-
-%% --- 11. Controlador 3: Compensador Robusto por Loop Shaping ---
-% C_hinf(s) = K_h * (s + z_lead) * (s + z_lag) / [ s * (s + p_lag) ]
-% Sintonizado por optimizacion directa (sintonizar_loop_shaping.m): minimiza Ms + 2*ITAE con
-% PM >= 55 deg sobre la planta CON ventilador. Con la planta estable el optimo degenera en un PI
-% filtrado (ceros dobles en 27.5 rad/s): PM 70 deg, Ms 1.5, sin sobrepico, pero mas lento que el PID.
-% NO es la sintesis de sensibilidad mixta S/KS/T de orden completo (hinfsyn: Robust Control Toolbox).
-z_lead = 27.482;  % [rad/s] cero
-z_lag  = 27.482;  % [rad/s] cero (accion integral)
-p_lag  = 30.0;   % [rad/s] polo de filtrado (limita el ruido del ADC)
-K_hinf = 2.8751;  % ganancia de alta frecuencia
-
-num_hinf = K_hinf * conv([1, z_lead], [1, z_lag]);
-den_hinf = [1, p_lag, 0];
-G_hinf = tf(num_hinf, den_hinf);
-
-%% --- 12. LQR+I SIMO: tablas de ganancias programadas (para el .slx) ---
-% fila (j-1)*nGs+i <-> (theta_i, d_j); reshape(K(2x5),1,10)
-thg_simo = 10:5:80;                         % [deg] rejilla de scheduling en theta
-dg_simo  = linspace(d_min, d_max, 9)*100;   % [cm]  rejilla de scheduling en d (5:2.5:25 cm)
-nGs      = numel(thg_simo);   nDs = numel(dg_simo);
-Q_simo   = diag([q_th, q_om, 0, q_d, q_xi]);
-R_simo   = diag([r_pwm, r_d]);
-kd_eq    = k_m * (d0/d_eq)^2;               % [N*m/%] ganancia aerodinamica en d_eq (= d_ini)
-B_simo   = [0 0; 0 0; 1/fan_tau 0; 0 1/tau_car; 0 0];
-Kg_simo  = zeros(nGs*nDs, 10);
-for jS = 1:nDs
-    dj   = dg_simo(jS)/100;                                   % [m]
-    kd_j = k_m * (d0/dj)^2;                                   % [N*m/%]
-    for iS = 1:nGs
-        th_s   = deg2rad(thg_simo(iS));
-        veq_s  = m_g*g*l_c*sin(th_s) / kd_j;                  % [%] (puede superar pwm_max: equilibrio inalcanzable)
-        a21_s  = -m_g*g*l_c*cos(th_s) / J_g;                  % [1/s^2] restauradora (negativa)
-        gd_s   = -2*k_m*veq_s*d0^2 / (J_g*dj^3) / 100;        % [rad/s^2 por cm]
-        A_s = [0,     1,        0,            0,            0;
-               a21_s, -b_c/J_g, kd_j/J_g,     gd_s,         0;
-               0,     0,        -1/fan_tau,   0,            0;
-               0,     0,        0,            -1/tau_car,   0;
-               1,     0,        0,            0,            0];
-        Kg_simo((jS-1)*nGs+iS,:) = reshape(lqr(A_s, B_simo, Q_simo, R_simo), 1, []);
-    end
-end
-ctrl_prm = [d0, k_m, m_g*g*l_c, d_min, d_max, pwm_min, pwm_max];                 % parametros del bloque LQR_SIMO
-sup_prm  = [sup_v_hi, sup_v_lo, sup_adv/100, sup_ret/100, d_ini, pwm_min];  % bloque Supervisor_d
-u_eq0    = min(max(m_g*g*l_c*sin(theta0)/kd_eq, 0), pwm_max); % [%] estado inicial del ventilador (0 = apagado en reposo)
+mr_lim  = [d_ini - d_max, d_ini - mr_d_min]*100;                % [cm] salida del lazo 2 (acercamiento)
+u_eq0   = min(max(m_g*g*l_c*sin(theta0)/(k_m*(d0/d_ini)^2), 0), pwm_max); % [%] estado inicial del ventilador
 
 fprintf('=================================================================\n');
 fprintf('  PARAMETROS DEL SISTEMA (init_parametros.m)\n');
 fprintf('=================================================================\n');
 fprintf('  * Planta G_p(s):             %.2f / (s^2 + %.2f s + %.2f)\n', b2, -a22, -a21);
 fprintf('  * Polos de la planta:        %s rad/s\n', mat2str(round(polos_ol.', 3)));
-fprintf('  * Sensor potenciometro:      0V=0 deg | %.2fV=45 deg | %.1fV=90 deg (K_pot = %.5f V/deg)\n', V_pot_mid, V_pot_max, K_pot_deg);
+fprintf('  * Sensor potenciometro:      0V=0 deg | %.3fV=45 deg | %.2fV=90 deg (K_pot = %.5f V/deg)\n', V_pot_mid, V_pot_max, K_pot_deg);
 fprintf('  * ADC:                       %d bits (%d cuentas), %.4f deg/LSB\n', adc_bits, adc_counts, adc_res_deg);
 fprintf('  * PWM de equilibrio nominal: %.2f %%\n', u_eq_ref);
-fprintf('  * PID rapido (carro):        Kp=%.2f, Ki=%.2f, Kd=%.2f (Ceros en s=%.2f, s=%.2f)\n', ...
-    car_Kp, car_Ki, car_Kd, ceros_car(1), ceros_car(2)); 
-fprintf('  * LQR+I SIMO (Riccati):      Generadas %d matrices K por Gain Scheduling\n', size(Kg_simo, 1)); 
-fprintf('  * Supervisor de distancia:   Acerca el carro si el ventilador satura > %g %%\n', sup_v_hi);
+fprintf('  * Lazo 1 PID angulo:         Kp=%.2f, Ki=%.2f, Kd=%.2f, N=%.0f (ceros en s=%s)\n', ...
+    pid_Kp, pid_Ki, pid_Kd, pid_N, mat2str(round(ceros_pid.', 2)));
+fprintf('  * Lazo 2 PI punto medio:     Kp=%.3f cm/%%, Ki=%.3f cm/(%%s), banda [%g, %g] %%\n', mr_Kp, mr_Ki, mr_u_lo, mr_u_hi);
+fprintf('  * Lazo 3 PID carro:          Kp=%.2f, Ki=%.2f, Kd=%.2f (ceros en s=%.2f, s=%.2f)\n', ...
+    car_Kp, car_Ki, car_Kd, ceros_car(1), ceros_car(2));
 fprintf('=================================================================\n');

@@ -9,12 +9,12 @@
 
 ## 1. Rol en el Proyecto y Condiciones Iniciales
 
-El carro robótico opera como una **plataforma móvil con lazo interno de posición**, cuya referencia $d_{ref}$ es la segunda salida del controlador SIMO (ver [[arquitectura_sistema]], sección 1.1):
+El carro robótico opera como una **plataforma móvil con lazo interno de posición**, cuya referencia $d_{ref}$ la fija el PI de punto medio, lazo 2 de la cascada de PID (ver [[arquitectura_sistema]], sección 1.1):
 
 * **Condición Inicial de Arranque:** El vehículo arranca **siempre a una distancia nominal inicial de $10\text{ cm}$** ($d_0 = 0.10\text{ m}$) respecto a la compuerta.
 * **Medición de Distancia Mediante Unidad IMU:** Incorpora una unidad de medición inercial (**IMU de 6 ejes**, tipo MPU6050) montada sobre el chasis. La aceleración longitudinal $a_x(t)$ se integra y filtra en tiempo real para estimar la **distancia avanzada o retrocedida ($\Delta x(t)$)** respecto al punto de partida:
   $$d(t) = d_0 - \Delta x(t) = 10\text{ cm} - \Delta x(t)$$
-* **Generador de Perturbaciones Controladas:** Al avanzar o retroceder de forma autónoma, el carro varía la distancia física $d(t)$, alterando la fuerza aerodinámica incidente ($\tau_{aero} \propto 1/d^2$). Esto sirve como escenario de prueba para validar la robustez de los controladores de la compuerta (especialmente el $H_\infty$).
+* **Generador de Perturbaciones Controladas:** Al avanzar o retroceder de forma autónoma, el carro varía la distancia física $d(t)$, alterando la fuerza aerodinámica incidente ($\tau_{aero} \propto 1/d^2$). Esto sirve como escenario de prueba para validar la robustez del PID de ángulo (lazo 1) ante cambios de ganancia.
 
 ---
 
@@ -65,7 +65,7 @@ $$\begin{aligned}
 ---
 
 ## 5. Electrónica del Sistema del Carro
-* **Controlador Principal:** Arduino UNO R3 (o segundo hilo/núcleo del ESP32).
+* **Controlador Principal:** ESP32 DevKit (`code/C/esp32_carro_control`): corre la cascada de PID, el observador de Kalman y el control de los motores a 100 Hz.
 * **Unidad IMU:** MPU6050 (Acelerómetro + Giroscopio I2C, rango $\pm 2g$).
 * **Driver de Motores de Tracción:** Módulo puente H L298N dedicado para los 2 motores de tracción (alimentación 7.4V / 9V).
 * **Alimentación:** Batería recargable Li-Ion (7.4V, 2 celdas 18650).
