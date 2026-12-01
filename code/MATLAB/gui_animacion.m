@@ -93,14 +93,14 @@ sldDini = uislider(pgC, 'Limits', [5 25], 'Value', 18, ...
 uilabel(pgC, 'Text', '');
 efDini = makeEdit(pgC, 18, [5 25], '%.1f', @(~,~) syncEdit(efDini, sldDini));
 
-uilabel(pgC, 'Text', 'Supervisor: acercar si PWM > [%]');
-efSupVhi = makeEdit(pgC, def.sup_v_hi, [0 100], '%.0f', []);
+uilabel(pgC, 'Text', 'Lazo 2: acercar si PWM > [%]');
+efMrHi = makeEdit(pgC, def.mr_u_hi, [0 100], '%.0f', []);
 
-uilabel(pgC, 'Text', 'Veloc. acercamiento max. [cm/s]');
-efSupAdv = makeEdit(pgC, def.sup_adv, [0.1 30], '%.1f', []);
+uilabel(pgC, 'Text', 'Lazo 2: alejar si PWM < [%]');
+efMrLo = makeEdit(pgC, def.mr_u_lo, [0 100], '%.0f', []);
 
-uilabel(pgC, 'Text', 'Veloc. retorno a d_ini [cm/s]');
-efSupRet = makeEdit(pgC, def.sup_ret, [0.1 20], '%.1f', []);
+uilabel(pgC, 'Text', 'Lazo 2: Ki [cm/(% s)]');
+efMrKi = makeEdit(pgC, def.mr_Ki, [0 2], '%.3f', []);
 
 % ===== Seccion: Ventilador / Actuador =====
 makeSectionLabel(pgC, '--- VENTILADOR / ACTUADOR ---', [0.15 0.45 0.65]);
@@ -366,9 +366,9 @@ actualizarPrev();
         ov.ref_rate_deg  = efRefRate.Value;
         % -- Carro --
         ov.d_ini_cm      = efDini.Value;
-        ov.sup_v_hi      = efSupVhi.Value;
-        ov.sup_adv       = efSupAdv.Value;
-        ov.sup_ret       = efSupRet.Value;
+        ov.mr_u_hi       = efMrHi.Value;
+        ov.mr_u_lo       = efMrLo.Value;
+        ov.mr_Ki         = efMrKi.Value;
         % -- Ventilador --
         ov.k_m           = efKm.Value;
         ov.pwm_min       = efPwmMin.Value;
@@ -435,7 +435,7 @@ actualizarPrev();
             plot(axPrev(1), out.theta_out.Time,  rad2deg(out.theta_out.Data), '-', 'Color', [0.1 0.55 0.2], 'LineWidth', 1.6);
             yline(axPrev(1), ov.theta_ref_deg, '--k');
             plot(axPrev(2), out.pwm_out.Time,    out.pwm_out.Data,          '-', 'Color', [0.15 0.4 0.8],  'LineWidth', 1.6);
-            yline(axPrev(2), ov.sup_v_hi, '--r');
+            yline(axPrev(2), ov.mr_u_hi, '--r');  yline(axPrev(2), ov.mr_u_lo, '--r');
             plot(axPrev(3), out.d_out.Time,      out.d_out.Data*100,        '-', 'Color', [0.1 0.1 0.1],   'LineWidth', 1.6);
             plot(axPrev(3), out.d_est_out.Time,  out.d_est_out.Data*100,    '--','Color', [0.9 0.5 0.1],   'LineWidth', 1.0);
 
@@ -523,9 +523,9 @@ actualizarPrev();
         efGov.Value     = d2.gov_deg;
         efTauRef.Value  = d2.tau_ref;
         efRefRate.Value = d2.ref_rate_deg;
-        efSupVhi.Value  = d2.sup_v_hi;
-        efSupAdv.Value  = d2.sup_adv;
-        efSupRet.Value  = d2.sup_ret;
+        efMrHi.Value    = d2.mr_u_hi;
+        efMrLo.Value    = d2.mr_u_lo;
+        efMrKi.Value    = d2.mr_Ki;
         efKm.Value      = d2.k_m;
         efPwmMin.Value  = d2.pwm_min;
         efPwmMax.Value  = d2.pwm_max;
@@ -575,7 +575,7 @@ actualizarPrev();
             strrep(folder, '''', '''''')));
 
         campos = {'theta_ref_deg','theta0_deg','gov_deg','tau_ref','ref_rate_deg', ...
-                  'd_ini_cm','sup_v_hi','sup_adv','sup_ret', ...
+                  'd_ini_cm','mr_u_hi','mr_u_lo','mr_Ki', ...
                   'k_m','pwm_min','pwm_max','usar_imu','fan_fac','fan_t0','fan_dur', ...
                   'b_c','tau_f','pert_t_on','pert_dur','t_sim'};
         d = struct();
@@ -626,7 +626,8 @@ actualizarPrev();
         fan_w      = evalin('base', 'fan_w_cm');
         fan_t      = evalin('base', 'fan_t_cm');
         x_post     = evalin('base', 'x_post_cm');
-        sup_v_hi_v = ov.sup_v_hi;
+        mr_hi_v    = ov.mr_u_hi;
+        mr_lo_v    = ov.mr_u_lo;
 
         L  = gate_L_v * 100;
         lc = l_c_v    * 100;
@@ -645,14 +646,14 @@ actualizarPrev();
         S.d    = out_ani.d_out.Data    * 100;
         S.dest = out_ani.d_est_out.Data * 100;
         S.dref = out_ani.dref_out.Data  * 100;
-        S.dnom = out_ani.dnom_out.Data  * 100;
+        S.uraw = out_ani.uraw_out.Data;          % demanda del PID de angulo (entrada del lazo 2)
         S.a    = out_ani.a_meas_out.Data;
 
         dt_f = velocidad / fps_v;
         tF   = 0 : dt_f : t_log(end);
         nF   = numel(tF);
         Sf   = structfun(@(y) interp1(t_log, y, tF, 'linear', 'extrap'), S, 'UniformOutput', false);
-        vdn  = gradient(Sf.dnom, tF);
+        vdn  = gradient(Sf.dref, tF);            % velocidad de la consigna del lazo 2 [cm/s]
 
         txt_esc = sprintf('Personalizado: theta_{ref}=%.1f deg | d_{ini}=%.1f cm | k_m=%.5f', ...
             ov.theta_ref_deg, ov.d_ini_cm, ov.k_m);
@@ -660,6 +661,7 @@ actualizarPrev();
         % ---- Figura de animacion ----
         figA = figure('Name', 'Cinematica del sistema (GUI)', ...
             'Color', 'w', 'Position', [80 80 1280 720], 'Resize', 'off');
+        try, theme(figA, 'light'); catch, end
 
         axM = axes(figA, 'Position', [0.04 0.45 0.92 0.51]);
         hold(axM, 'on'); box(axM, 'on');
@@ -726,8 +728,7 @@ actualizarPrev();
         hDimT = text(axM, 0, -1.8, '', 'HorizontalAlignment', 'center', 'FontSize', 10, 'FontWeight', 'bold');
         hDref = plot(axM, [0 0], [-5 -1.5], '-', 'Color', [0.1 0.6 0.1], 'LineWidth', 2);
         hDest = plot(axM, 0, -4.2, 'v', 'MarkerSize', 7, 'MarkerFaceColor', [0.9 0.5 0.1], 'MarkerEdgeColor', 'k');
-        hDnom = plot(axM, 0, -4.2, 'd', 'MarkerSize', 7, 'MarkerFaceColor', [0.6 0.2 0.8], 'MarkerEdgeColor', 'k');
-        text(axM, 62, -5.2, {'| verde: d_{ref}','v naranja: d estimada (IMU)','\diamondsuit violeta: d_{nom} (supervisor)'}, ...
+        text(axM, 62, -5.2, {'| verde: d_{ref} (lazo 2)','v naranja: d estimada (IMU)'}, ...
             'FontSize', 7, 'HorizontalAlignment', 'right', 'VerticalAlignment', 'top');
         hInfo = text(axM, 13, 30.5, '', 'FontName', 'Consolas', 'FontSize', 9, ...
             'VerticalAlignment', 'top', 'BackgroundColor', [1 1 1 0.85], 'Margin', 4, 'Interpreter', 'none');
@@ -757,8 +758,10 @@ actualizarPrev();
 
         ax2 = axes(figA, 'Position', [0.38 0.08 0.26 0.25]);
         hold(ax2,'on'); grid(ax2,'on'); box(ax2,'on');
+        plot(ax2, tF, min(max(Sf.uraw, 0), 105), ':', 'Color', [0.5 0.5 0.5], 'LineWidth', 1.0);
         plot(ax2, tF, Sf.pwm, '-', 'Color', [0.1 0.4 0.8], 'LineWidth', 1.8);
-        yline(ax2, sup_v_hi_v, '--r', sprintf('%g %% (sup)', sup_v_hi_v), 'LabelHorizontalAlignment', 'left');
+        yline(ax2, mr_hi_v, '--r', sprintf('%g %% (lazo 2)', mr_hi_v), 'LabelHorizontalAlignment', 'left');
+        yline(ax2, mr_lo_v, '--r', 'LabelHorizontalAlignment', 'left');
         yline(ax2, 100, ':k');
         ylabel(ax2, 'PWM [%]'); xlabel(ax2, 't [s]');
         title(ax2, 'PWM del ventilador'); xlim(ax2, [0 tF(end)]); ylim(ax2, [0 105]);
@@ -768,10 +771,9 @@ actualizarPrev();
         hL_a(1) = plot(ax3, tF, Sf.d,    '-',  'Color', [0 0 0],        'LineWidth', 1.8);
         hL_a(2) = plot(ax3, tF, Sf.dest, '-',  'Color', [0.9 0.5 0.1],  'LineWidth', 1);
         hL_a(3) = plot(ax3, tF, Sf.dref, '-',  'Color', [0.1 0.6 0.1],  'LineWidth', 1);
-        hL_a(4) = plot(ax3, tF, Sf.dnom, '-',  'Color', [0.6 0.2 0.8],  'LineWidth', 1.5);
         ylabel(ax3, 'd [cm]'); xlabel(ax3, 't [s]'); title(ax3, 'Dist. carro-compuerta');
         xlim(ax3, [0 tF(end)]); ylim(ax3, [max(0, min(Sf.d)-2) min(30, max(Sf.d)+4)]);
-        legend(ax3, hL_a, {'d real','d IMU','d_{ref}','d_{nom}'}, 'Location', 'best', 'FontSize', 7, 'AutoUpdate', 'off');
+        legend(ax3, hL_a, {'d real','d IMU','d_{ref} (lazo 2)'}, 'Location', 'best', 'FontSize', 7, 'AutoUpdate', 'off');
 
         cur = gobjects(3, 1); mk = gobjects(3, 1);
         axs3 = [ax1 ax2 ax3];
@@ -800,7 +802,7 @@ actualizarPrev();
             th   = Sf.th(k);   thr  = Sf.thr(k);
             pwm  = Sf.pwm(k);  vf   = Sf.vfan(k);
             d    = Sf.d(k);    dest = Sf.dest(k);
-            dref = Sf.dref(k); dnom = Sf.dnom(k);
+            dref = Sf.dref(k); uraw = Sf.uraw(k);
 
             % Compuerta
             sx = -sind(th); sy = -cosd(th);
@@ -882,16 +884,15 @@ actualizarPrev();
             set(hDimT, 'Position', [xf/2 -1.8], 'String', sprintf('d = %.1f cm', d));
             set(hDref, 'XData', [dref dref]);
             set(hDest, 'XData', dest);
-            set(hDnom, 'XData', dnom);
 
             % Estado del carro
-            if     vdn(k) < -0.3, est_c = 'ACERCANDO (supervisor)';
-            elseif vdn(k) >  0.3, est_c = 'ALEJANDO / REGRESANDO';
+            if     vdn(k) < -0.3, est_c = 'ACERCANDO (lazo 2: falta PWM)';
+            elseif vdn(k) >  0.3, est_c = 'ALEJANDO (lazo 2: sobra PWM)';
             else,                  est_c = 'manteniendo'; end
 
             set(hInfo, 'String', sprintf( ...
-                't = %5.2f s\ntheta = %5.1f deg (ref %4.1f)   %s\nPWM = %5.1f %%   v_fan = %4.1f %%\nd = %5.2f cm (d_ref %5.2f | IMU %5.2f | d_nom %5.2f)\nCarro: %s', ...
-                t, th, thr, est_g, pwm, vf, d, dref, dest, dnom, est_c));
+                't = %5.2f s\ntheta = %5.1f deg (ref %4.1f)   %s\nPWM = %5.1f %% (demanda %5.1f %%)   v_fan = %4.1f %%\nd = %5.2f cm (d_ref %5.2f | IMU %5.2f)\nCarro: %s', ...
+                t, th, thr, est_g, pwm, uraw, vf, d, dref, dest, est_c));
 
             set(cur, 'XData', [t t]);
             set(mk(1), 'XData', t, 'YData', th);

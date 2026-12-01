@@ -1,123 +1,113 @@
-%% diseno_polos_ceros.m — Analisis formal de controladores por LGR: PID, LQR+I y loop shaping.
+%% diseno_polos_ceros.m — Analisis lineal de los tres lazos de la cascada de PID.
+%   Lazo 1: PID de angulo sobre compuerta + ventilador (margenes en todo el rango theta, d)
+%   Lazo 3: PID de posicion del carro (polos y ceros del lazo cerrado)
+%   Lazo 2: PI de punto medio sobre [lazo 3 cerrado] -> PWM de equilibrio
+% Los lazos se analizan de adentro hacia afuera: cada lazo exterior ve al interior ya cerrado,
+% y el exterior debe ser varias veces mas lento que el interior (separacion de escalas).
 
 clear; clc; close all;
-
-%% --- 1. Planta (desde init_parametros.m) ---
 run('init_parametros.m');
+s = tf('s');
 
-G_p   = tf(b2, [1, -a22, -a21]);     % compuerta pura: b2 / (s^2 + b_c/J s - a21)
-G_fan = tf(1, [fan_tau, 1]);         % actuador: 1/(tau_fan s + 1)
-G_pl  = G_p * G_fan;                 % planta vista por el controlador
-polos_planta = polos_ol;             % polos de la compuerta en lazo abierto
+%% --- 1. Lazo 1: PID de angulo ---
+% Planta vista por el PID en (theta, d): ventilador + compuerta linealizada
+planta1 = @(th_deg, d) tf(k_m*(d0/d)^2/J_g, [1, b_c/J_g, m_g*g*l_c*cosd(th_deg)/J_g]) * G_fan;
+L1 = C_theta * planta1(theta_ref_deg, d_ini);
+T1 = feedback(L1, 1);
+mg1 = allmargin(L1);
+fprintf('=================================================================\n');
+fprintf('  LAZO 1: PID DE ANGULO  (theta = %g deg, d = %g cm)\n', theta_ref_deg, d_ini*100);
+fprintf('=================================================================\n');
+fprintf('  * C(s) = %.2f + %.2f/s + %.2f s/(s/%.0f + 1)\n', pid_Kp, pid_Ki, pid_Kd, pid_N);
+fprintf('  * Ceros del PID: %s rad/s\n', mat2str(round(ceros_pid.', 2)));
+fprintf('  * PM = %.1f deg en %.2f rad/s | GM = %.1f dB | Ms = %.2f\n', min(mg1.PhaseMargin), ...
+        mg1.PMFrequency(1), 20*log10(min(mg1.GainMargin)), norm(feedback(1, L1), inf));
+fprintf('  * Polos en lazo cerrado: %s\n', mat2str(round(pole(T1).', 2)));
+fprintf('  * Ancho de banda: %.2f rad/s\n', bandwidth(T1));
 
-fprintf('=================================================================\n');
-fprintf('  ANALISIS FORMAL DE POLOS Y CEROS DE LA PLANTA\n');
-fprintf('=================================================================\n');
-fprintf('  * Planta mecanica G_p(s) = %.2f / (s^2 + %.2f s - %.2f)\n', b2, -a22, a21);
-fprintf('  * Polo inestable en semiplano derecho (RHP): p1 = %+7.3f rad/s\n', p_rhp);
-fprintf('  * Polo estable en semiplano izquierdo (LHP):  p2 = %+7.3f rad/s\n', p_lhp);
-fprintf('  * Polo del actuador (ventilador):             p_fan = -%.2f rad/s\n', 1/fan_tau);
-fprintf('=================================================================\n\n');
-
-%% --- 2. PID por asignacion de polos (ganancias de init_parametros.m) ---
-C_pid_tf = tf([pid_Kd, pid_Kp, pid_Ki], [1, 0]);
-polos_pid_cl = pole(feedback(C_pid_tf * G_pl, 1));
-polos_pid_des = roots(P_des);        % polos deseados (4.o orden: incluye el ventilador)
-
-fprintf('=================================================================\n');
-fprintf('  PID POR ASIGNACION DE POLOS (INCLUYE EL VENTILADOR)\n');
-fprintf('=================================================================\n');
-fprintf('  * Kp = %.3f, Ki = %.3f, Kd = %.3f\n', pid_Kp, pid_Ki, pid_Kd);
-fprintf('  * Ceros del PID: z1 = %.3f, z2 = %.3f rad/s\n', ceros_pid(1), ceros_pid(2));
-fprintf('  * Polos deseados en LC: %s\n', mat2str(round(sort(real(polos_pid_des)),3).'));
-fprintf('  * Polos obtenidos en LC (max Re = %+.3f): %s\n', max(real(polos_pid_cl)), mat2str(round(polos_pid_cl.',3)));
-fprintf('=================================================================\n\n');
-
-%% --- 3. LQR+I (Riccati) ---
-% Nominal (sin actuador) y con el ventilador: x = [d_theta, d_omega, v_fan, x_i]
-K = K_lqr_nom;
-A_cl_fan = [0, 1, 0, 0; ...
-            a21, a22, b2, 0; ...
-            -K(1)/fan_tau, -K(2)/fan_tau, -1/fan_tau, -K(3)/fan_tau; ...
-            1, 0, 0, 0];
-e_lqr = eig(A_cl_fan);
-
-fprintf('=================================================================\n');
-fprintf('  LQR CON ACCION INTEGRAL (LQR+I)\n');
-fprintf('=================================================================\n');
-fprintf('  * K = [%.3f, %.3f, %.3f]\n', K(1), K(2), K(3));
-fprintf('  * Autovalores nominales (sin ventilador): %s\n', mat2str(round(autovalores_lqr.',3)));
-fprintf('  * Autovalores CON ventilador (max Re = %+.3f): %s\n', max(real(e_lqr)), mat2str(round(e_lqr.',3)));
-fprintf('=================================================================\n\n');
-
-%% --- 4. Compensador por loop shaping (NO es sintesis H-inf) ---
-% C(s) = K_h (s + z_lead)(s + z_lag) / [ s (s + p_lag) ]
-C_hinf = G_hinf;
-L_hinf = C_hinf * G_pl;
-info_mrg = allmargin(L_hinf);
-polos_hinf_cl = pole(feedback(L_hinf, 1));
-hinf_estable = max(real(polos_hinf_cl)) < 0;
-
-fprintf('=================================================================\n');
-fprintf('  COMPENSADOR POR LOOP SHAPING\n');
-fprintf('=================================================================\n');
-fprintf('  * C(s) = %.2f (s + %.2f)(s + %.2f) / [ s (s + %.2f) ]\n', K_hinf, z_lead, z_lag, p_lag);
-fprintf('  * Margen de fase: %s deg | margen de ganancia: %s\n', mat2str(round(info_mrg.PhaseMargin,1)), mat2str(round(info_mrg.GainMargin,2)));
-fprintf('  * Polos en LC (max Re = %+.3f): %s\n', max(real(polos_hinf_cl)), mat2str(round(polos_hinf_cl.',3)));
-if hinf_estable
-    fprintf('  -> Lazo cerrado ESTABLE.\n');
-else
-    fprintf('  -> ATENCION: lazo cerrado INESTABLE con esta sintonia; hay que re-sintonizarlo.\n');
+% Robustez en el rango de trabajo: la ganancia aerodinamica crece como (d0/d)^2
+th_tab = [20 35 50 60 70];  d_tab = [mr_d_min, 0.08, 0.10, 0.15, 0.20, 0.25];
+fprintf('\n  Margenes del lazo 1 en el rango de trabajo (PM [deg] / GM [dB]):\n');
+fprintf('  %8s', 'th \ d');
+for d_j = d_tab, fprintf('%14s', sprintf('%g cm', d_j*100)); end
+fprintf('\n');
+for th_i = th_tab
+    fprintf('  %6g  ', th_i);
+    for d_j = d_tab
+        m = allmargin(C_theta * planta1(th_i, d_j));
+        if m.Stable
+            fprintf('   %5.1f/%5.1f', min(m.PhaseMargin), 20*log10(min(m.GainMargin)));
+        else
+            fprintf('   %11s', 'INESTABLE');
+        end
+    end
+    fprintf('\n');
 end
-fprintf('=================================================================\n\n');
 
-%% --- 5. Graficas ---
-fig = figure('Name','Analisis Formal de Polos, Ceros y Lugar Geometrico','Position',[50 50 1200 850],'Color','w');
+%% --- 2. Lazo 3: PID de posicion del carro ---
+% d_ref -> d con la derivada sobre la velocidad: T3 = (kp s + ki)/(m s^3 + (b + kd) s^2 + kp s + ki)
+kp3 = car_Kp*car_F_max/100;  ki3 = car_Ki*car_F_max/100;  kd3 = car_Kd*car_F_max/100;
+T3 = tf([kp3, ki3], [m_car, car_b + kd3, kp3, ki3]);
+fprintf('\n=================================================================\n');
+fprintf('  LAZO 3: PID DE POSICION DEL CARRO\n');
+fprintf('=================================================================\n');
+fprintf('  * kp = %.2f N/m, ki = %.2f N/(m s), kd = %.2f N s/m\n', kp3, ki3, kd3);
+fprintf('  * Polos en lazo cerrado: %s\n', mat2str(round(pole(T3).', 3)));
+fprintf('  * Cero: %.3f (casi cancela el polo lento)\n', -ki3/kp3);
+S3 = stepinfo(T3);
+fprintf('  * Escalon: subida %.2f s, sobrepico %.1f %%, asentamiento %.2f s\n', S3.RiseTime, S3.Overshoot, S3.SettlingTime);
 
-% Panel 1: Polos de la planta en lazo abierto
-subplot(2, 2, 1); hold on; grid on; box on;
-fill([-15, 0, 0, -15], [-10, -10, 10, 10], [0.85 0.95 0.85], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
-fill([0, 10, 10, 0], [-10, -10, 10, 10], [1.0 0.85 0.85], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
-plot(real(polos_planta), imag(polos_planta), 'rx', 'MarkerSize', 12, 'LineWidth', 2.5);
-plot(-1/fan_tau, 0, 'mx', 'MarkerSize', 12, 'LineWidth', 2.5);
-xline(0, '-k', 'LineWidth', 1.2); yline(0, '-k', 'LineWidth', 1.2);
-text(real(p_rhp)+0.3, imag(p_rhp)+0.8, sprintf('Polo inestable\np_1 = +%.2f', p_rhp), 'Color', 'r', 'FontWeight', 'bold');
-text(real(p_lhp)-4.5, imag(p_lhp)+0.8, sprintf('Polo estable\np_2 = %.2f', p_lhp), 'Color', 'b', 'FontWeight', 'bold');
-text(-1/fan_tau-3.5, 1.8, sprintf('Ventilador\n%.2f', -1/fan_tau), 'Color', 'm', 'FontWeight', 'bold');
-text(-12, -8, 'SEMIPLANO ESTABLE (LHP)', 'Color', [0 0.5 0], 'FontWeight', 'bold');
-text(1, -8, 'INESTABLE (RHP)', 'Color', [0.7 0 0], 'FontWeight', 'bold');
-xlim([-15, 8]); ylim([-10, 10]);
-xlabel('Eje Real \sigma [s^{-1}]'); ylabel('Eje Imaginario j\omega [rad/s]');
-title('Polos de la Planta en Lazo Abierto');
+%% --- 3. Lazo 2: PI de punto medio ---
+% Con el lazo 1 cerrado, en regimen el PWM vale u_eq = m g l sin(theta)/(k_m (d0/d)^2),
+% asi que acercar el carro 1 cm baja la demanda en 2 u_eq/d [%/cm]. El lazo 2 ve:
+%   d_ref -> (lazo 3) -> d -> (2 u_eq / d) -> PWM -> filtro 1/(mr_tau s + 1)
+u_eq_nom = m_g*g*l_c*sind(theta_ref_deg)/k_m;
+k_ud = 2*u_eq_nom/(d_ini*100);                         % [%/cm]
+L2 = C_mr * k_ud * T3 * tf(1, [mr_tau, 1]);
+mg2 = allmargin(L2);
+fprintf('\n=================================================================\n');
+fprintf('  LAZO 2: PI DE PUNTO MEDIO (activo fuera de [%g, %g] %%)\n', mr_u_lo, mr_u_hi);
+fprintf('=================================================================\n');
+fprintf('  * Sensibilidad del PWM a la distancia: %.2f %%/cm (theta = %g deg)\n', k_ud, theta_ref_deg);
+fprintf('  * PM = %.1f deg en %.2f rad/s (el lazo 1 cruza en %.2f rad/s)\n', ...
+        min(mg2.PhaseMargin), mg2.PMFrequency(1), mg1.PMFrequency(1));
+fprintf('  * Peor caso (ventilador al 30 %%, k = %.1f %%/cm): PM = %.1f deg\n', k_ud/0.3, ...
+        min(getfield(allmargin(L2/0.3), 'PhaseMargin')));
+fprintf('=================================================================\n');
 
-% Panel 2: LGR con el PID (planta + ventilador)
+%% --- 4. Graficas ---
+fig = figure('Name','Analisis de la cascada de PID','Position',[50 50 1250 850],'Color','w');
+
+subplot(2, 2, 1);
+rlocus(planta1(theta_ref_deg, d_ini) * tf([pid_Kd*pid_N + pid_Kp, pid_Kp*pid_N + pid_Ki, pid_Ki*pid_N], [1, pid_N, 0]) / pid_Kp);
+hold on; grid on;
+p1 = pole(T1);  plot(real(p1), imag(p1), 'gp', 'MarkerSize', 12, 'MarkerFaceColor', 'g');
+xlim([-35, 5]); ylim([-20, 20]);
+title('Lazo 1: LGR variando la ganancia del PID (ceros fijos); pentagramas = diseno');
+
 subplot(2, 2, 2);
-rlocus(C_pid_tf * G_pl);
-grid on; hold on;
-plot(real(ceros_pid), imag(ceros_pid), 'bo', 'MarkerSize', 10, 'LineWidth', 2.0);
-plot(real(polos_pid_cl), imag(polos_pid_cl), 'gp', 'MarkerSize', 12, 'MarkerFaceColor', 'g');
-title('LGR del PID (planta + ventilador); pentagramas = polos en LC');
-xlim([-20, 6]); ylim([-15, 15]);
+margin(L1); grid on;
+title('Lazo 1: Bode de lazo abierto (35 deg, 10 cm)');
 
-% Panel 3: Bode de lazo abierto del compensador por loop shaping
-subplot(2, 2, 3);
-bode(L_hinf);
-grid on;
-title('Bode de Lazo Abierto (loop shaping + ventilador)');
+subplot(2, 2, 3); hold on; grid on; box on;
+t = 0:0.005:8;
+plot(t, step(T1, t), 'LineWidth', 1.5, 'DisplayName', 'Lazo 1: \theta_{ref} \rightarrow \theta');
+plot(t, step(T3, t), 'LineWidth', 1.5, 'DisplayName', 'Lazo 3: d_{ref} \rightarrow d');
+plot(t, step(feedback(L2, 1), t), 'LineWidth', 1.5, 'DisplayName', 'Lazo 2: banda \rightarrow PWM');
+xlabel('t [s]'); ylabel('respuesta normalizada');
+title('Separacion de escalas de tiempo (escalon unitario)'); legend('Location','southeast');
 
-% Panel 4: Polos en lazo cerrado de los 3 controladores (con ventilador)
 subplot(2, 2, 4); hold on; grid on; box on;
-fill([-25, 0, 0, -25], [-20, -20, 20, 20], [0.85 0.95 0.85], 'FaceAlpha', 0.25, 'EdgeColor', 'none');
-xline(0, '-k', 'LineWidth', 1.2); yline(0, '-k', 'LineWidth', 1.2);
-plot(real(polos_pid_cl), imag(polos_pid_cl), 's', 'Color', '#D9531F', 'MarkerSize', 10, 'LineWidth', 2, 'DisplayName', 'PID (asignacion de polos)');
-plot(real(e_lqr), imag(e_lqr), 'd', 'Color', '#0072BD', 'MarkerSize', 10, 'LineWidth', 2, 'DisplayName', 'LQR+I (Riccati)');
-plot(real(polos_hinf_cl), imag(polos_hinf_cl), '^', 'Color', '#2CA02C', 'MarkerSize', 10, 'LineWidth', 2, 'DisplayName', 'Loop shaping');
-xlim([-25, 5]); ylim([-15, 15]);
-xlabel('Eje Real \sigma [s^{-1}]'); ylabel('Eje Imaginario j\omega [rad/s]');
-title('Polos en Lazo Cerrado (con el ventilador)');
-legend('Location', 'northwest');
+xline(0, '-k'); yline(0, '-k');
+p2 = pole(feedback(L2, 1));  p3 = pole(T3);
+plot(real(p1), imag(p1), 's', 'Color', '#0072BD', 'MarkerSize', 9, 'LineWidth', 2, 'DisplayName', 'Lazo 1 (angulo)');
+plot(real(p2), imag(p2), '^', 'Color', '#2CA02C', 'MarkerSize', 9, 'LineWidth', 2, 'DisplayName', 'Lazo 2 (punto medio)');
+plot(real(p3), imag(p3), 'd', 'Color', '#D9531F', 'MarkerSize', 9, 'LineWidth', 2, 'DisplayName', 'Lazo 3 (carro)');
+xlim([-35, 2]); ylim([-15, 15]);
+xlabel('\sigma [s^{-1}]'); ylabel('j\omega [rad/s]');
+title('Polos en lazo cerrado de cada lazo'); legend('Location','northwest');
 
 out_dir = fullfile(fileparts(mfilename('fullpath')), 'outputs');
 if ~exist(out_dir, 'dir'), mkdir(out_dir); end
-saveas(fig, fullfile(out_dir, 'analisis_polos_ceros_rlocus.png'));
-fprintf('Grafica diagnostica actualizada en: outputs/analisis_polos_ceros_rlocus.png\n');
+saveas(fig, fullfile(out_dir, 'analisis_pid_cascada.png'));
+fprintf('Grafica guardada en: outputs/analisis_pid_cascada.png\n');

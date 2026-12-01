@@ -1,452 +1,428 @@
 {
   "CLAUDE.md": {
-    "mtime": 1793911466.855204,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.0755124,
+    "seen": 1796143501.6521275,
     "ast_hash": "8a6643a420fdad6bfb583523bc6cef16",
-    "semantic_hash": ""
+    "semantic_hash": "8a6643a420fdad6bfb583523bc6cef16"
   },
   "code/C/esp32_base_potenciometro/main/adc_reader.c": {
-    "mtime": 1793911467.5177562,
-    "seen": 1793911886.7384562,
-    "ast_hash": "691401eef5582635ecae8dd439e3f7ba",
-    "semantic_hash": ""
+    "mtime": 1796141826.7083,
+    "seen": 1796143501.6521275,
+    "ast_hash": "a27fad17b58a5e2906f9891e58837c1c",
+    "semantic_hash": "a27fad17b58a5e2906f9891e58837c1c"
   },
   "code/C/esp32_base_potenciometro/main/adc_reader.h": {
-    "mtime": 1793911467.519763,
-    "seen": 1793911886.7384562,
+    "mtime": 1796140052.0883698,
+    "seen": 1796143501.6521275,
     "ast_hash": "8fb815dee93ef871bea84de8a1aaf9d1",
-    "semantic_hash": ""
+    "semantic_hash": "8fb815dee93ef871bea84de8a1aaf9d1"
   },
   "code/C/esp32_base_potenciometro/main/espnow_base.c": {
-    "mtime": 1793911467.561521,
-    "seen": 1793911886.7384562,
+    "mtime": 1796140052.0883698,
+    "seen": 1796143501.6521275,
     "ast_hash": "e216e21bcf280dd0eed3a5f668ed3059",
-    "semantic_hash": ""
+    "semantic_hash": "e216e21bcf280dd0eed3a5f668ed3059"
   },
   "code/C/esp32_base_potenciometro/main/espnow_base.h": {
-    "mtime": 1793911467.6219287,
-    "seen": 1793911886.7384562,
+    "mtime": 1796140052.0883698,
+    "seen": 1796143501.6521275,
     "ast_hash": "4d211476afdb5dfa4f30fbe5cf0832e0",
-    "semantic_hash": ""
+    "semantic_hash": "4d211476afdb5dfa4f30fbe5cf0832e0"
   },
   "code/C/esp32_base_potenciometro/main/main.c": {
-    "mtime": 1793911467.6219287,
-    "seen": 1793911886.7384562,
-    "ast_hash": "39bcfff4cdb131ac9da102b50e82d3ee",
-    "semantic_hash": ""
+    "mtime": 1796141826.7160738,
+    "seen": 1796143501.6521275,
+    "ast_hash": "3ad69f180c5cc02b269f899c63b34889",
+    "semantic_hash": "3ad69f180c5cc02b269f899c63b34889"
   },
   "code/C/esp32_base_potenciometro/main/protocol_defs.h": {
-    "mtime": 1793911467.6219287,
-    "seen": 1793911886.7384562,
-    "ast_hash": "f195da584c38df34bf0d84498244fd83",
-    "semantic_hash": ""
+    "mtime": 1796141826.7231054,
+    "seen": 1796143501.6521275,
+    "ast_hash": "2ce302d5f28fcabc558af89274740558",
+    "semantic_hash": "2ce302d5f28fcabc558af89274740558"
   },
   "code/C/esp32_base_potenciometro/main/uart_matlab.c": {
-    "mtime": 1793911467.6481555,
-    "seen": 1793911886.7384562,
+    "mtime": 1796140052.0883698,
+    "seen": 1796143501.6521275,
     "ast_hash": "22fcebf6ec0f1a60f807eb00d7182a96",
-    "semantic_hash": ""
+    "semantic_hash": "22fcebf6ec0f1a60f807eb00d7182a96"
   },
   "code/C/esp32_base_potenciometro/main/uart_matlab.h": {
-    "mtime": 1793911467.6749823,
-    "seen": 1793911886.7384562,
+    "mtime": 1796140052.095354,
+    "seen": 1796143501.6521275,
     "ast_hash": "aa6056811d0f633810f04403eb48dffa",
-    "semantic_hash": ""
+    "semantic_hash": "aa6056811d0f633810f04403eb48dffa"
   },
   "code/C/esp32_carro_control/main/car_controller.c": {
-    "mtime": 1793911467.6988516,
-    "seen": 1793911886.7384562,
-    "ast_hash": "f34b1da2d5293707ca23a69aa77ac769",
-    "semantic_hash": ""
+    "mtime": 1796141436.0398333,
+    "seen": 1796143501.6521275,
+    "ast_hash": "edc36bb0df4a5f16a1aa28137e54f5de",
+    "semantic_hash": "edc36bb0df4a5f16a1aa28137e54f5de"
   },
   "code/C/esp32_carro_control/main/car_controller.h": {
-    "mtime": 1793911467.6988516,
-    "seen": 1793911886.7384562,
-    "ast_hash": "14dd06ba6f6c59c585926a50ed02cf3c",
-    "semantic_hash": ""
+    "mtime": 1796141437.5890732,
+    "seen": 1796143501.6521275,
+    "ast_hash": "06f45e1e4e05ce7a3926d258a0aa52f4",
+    "semantic_hash": "06f45e1e4e05ce7a3926d258a0aa52f4"
   },
   "code/C/esp32_carro_control/main/espnow_car.c": {
-    "mtime": 1793911467.7646782,
-    "seen": 1793911886.7384562,
+    "mtime": 1796140052.1040752,
+    "seen": 1796143501.6521275,
     "ast_hash": "e62b4ac27fbe398888cd31a638df1838",
-    "semantic_hash": ""
+    "semantic_hash": "e62b4ac27fbe398888cd31a638df1838"
   },
   "code/C/esp32_carro_control/main/espnow_car.h": {
-    "mtime": 1793911467.7646782,
-    "seen": 1793911886.7384562,
+    "mtime": 1796140052.1040752,
+    "seen": 1796143501.6521275,
     "ast_hash": "8f50b56b96c1e79b6b397a558b8cf1c1",
-    "semantic_hash": ""
+    "semantic_hash": "8f50b56b96c1e79b6b397a558b8cf1c1"
   },
   "code/C/esp32_carro_control/main/kalman_observer.c": {
-    "mtime": 1793911467.782222,
-    "seen": 1793911886.7384562,
+    "mtime": 1796140052.1070547,
+    "seen": 1796143501.6521275,
     "ast_hash": "7f61e14eeb6acc427cd4178ff50c5a7e",
-    "semantic_hash": ""
+    "semantic_hash": "7f61e14eeb6acc427cd4178ff50c5a7e"
   },
   "code/C/esp32_carro_control/main/kalman_observer.h": {
-    "mtime": 1793911467.782222,
-    "seen": 1793911886.7384562,
+    "mtime": 1796140052.1070547,
+    "seen": 1796143501.6521275,
     "ast_hash": "6d9dc873783ed5f678aabb09008479cd",
-    "semantic_hash": ""
+    "semantic_hash": "6d9dc873783ed5f678aabb09008479cd"
   },
   "code/C/esp32_carro_control/main/main.c": {
-    "mtime": 1793911467.784227,
-    "seen": 1793911886.7394612,
-    "ast_hash": "db164ffdc4dc346bad01bf49438dc9a6",
-    "semantic_hash": ""
+    "mtime": 1796141437.5980625,
+    "seen": 1796143501.6521275,
+    "ast_hash": "6764e155ed6caa148817c33532a3cc5c",
+    "semantic_hash": "6764e155ed6caa148817c33532a3cc5c"
   },
   "code/C/esp32_carro_control/main/motor_fan_pwm.c": {
-    "mtime": 1793911467.784227,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.112476,
+    "seen": 1796143501.6521275,
     "ast_hash": "dd38f27f8cb37cbeab533448ace15a61",
-    "semantic_hash": ""
+    "semantic_hash": "dd38f27f8cb37cbeab533448ace15a61"
   },
   "code/C/esp32_carro_control/main/motor_fan_pwm.h": {
-    "mtime": 1793911467.7862337,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1138597,
+    "seen": 1796143501.6521275,
     "ast_hash": "0153d5149454f8b0bcab40c3a63f2207",
-    "semantic_hash": ""
+    "semantic_hash": "0153d5149454f8b0bcab40c3a63f2207"
   },
   "code/C/esp32_carro_control/main/mpu6050.c": {
-    "mtime": 1793911467.7862337,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1152458,
+    "seen": 1796143501.6521275,
     "ast_hash": "ccc5828e579b0f24786ae758c33d4a05",
-    "semantic_hash": ""
+    "semantic_hash": "ccc5828e579b0f24786ae758c33d4a05"
   },
   "code/C/esp32_carro_control/main/mpu6050.h": {
-    "mtime": 1793911467.7862337,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1152458,
+    "seen": 1796143501.6521275,
     "ast_hash": "8f2e11206ca53d39a033a5003dfc70ed",
-    "semantic_hash": ""
+    "semantic_hash": "8f2e11206ca53d39a033a5003dfc70ed"
   },
   "code/C/esp32_carro_control/main/protocol_defs.h": {
-    "mtime": 1793911467.7862337,
-    "seen": 1793911886.7394612,
-    "ast_hash": "f195da584c38df34bf0d84498244fd83",
-    "semantic_hash": ""
+    "mtime": 1796141826.7277155,
+    "seen": 1796143501.6521275,
+    "ast_hash": "2ce302d5f28fcabc558af89274740558",
+    "semantic_hash": "2ce302d5f28fcabc558af89274740558"
   },
   "code/MATLAB/animar_sistema.m": {
-    "mtime": 1793911467.8933842,
-    "seen": 1793911886.7394612,
-    "ast_hash": "c231a1afc6c59fa2ee8e073c0caabfc5",
+    "mtime": 1796144036.5261827,
+    "seen": 1796144242.130583,
+    "ast_hash": "106a19c51f770b4d3330f7c87e651f92",
     "semantic_hash": ""
   },
   "code/MATLAB/diseno_polos_ceros.m": {
-    "mtime": 1793911467.9074047,
-    "seen": 1793911886.7394612,
-    "ast_hash": "274c0b086927808b3ac64ada67d6a6be",
-    "semantic_hash": ""
+    "mtime": 1796142081.7362268,
+    "seen": 1796143501.6521275,
+    "ast_hash": "8b665194fad8974a83b92891b7b0e32b",
+    "semantic_hash": "8b665194fad8974a83b92891b7b0e32b"
   },
   "code/MATLAB/gui_animacion.m": {
-    "mtime": 1793911467.9093723,
-    "seen": 1793911886.7394612,
-    "ast_hash": "d7aef679279d798954b397f523d196fd",
+    "mtime": 1796144036.5370345,
+    "seen": 1796144242.130583,
+    "ast_hash": "1fe9a1027586725e50fdcf52a3825632",
     "semantic_hash": ""
   },
   "code/MATLAB/gui_simulacion.m": {
-    "mtime": 1793911592.2988896,
-    "seen": 1793911886.7394612,
-    "ast_hash": "39a5ea6b27e569b72758a4ee8cc658bf",
-    "semantic_hash": ""
+    "mtime": 1796141802.1440303,
+    "seen": 1796143501.6521275,
+    "ast_hash": "f36e020ffa4856dd3d436070a26a4881",
+    "semantic_hash": "f36e020ffa4856dd3d436070a26a4881"
   },
   "code/MATLAB/init_parametros.m": {
-    "mtime": 1793911592.3569913,
-    "seen": 1793911886.7394612,
-    "ast_hash": "04f1bac62100a8d242c4478a61cd2534",
-    "semantic_hash": ""
-  },
-  "code/MATLAB/lqr_simo.m": {
-    "mtime": 1793911467.9470544,
-    "seen": 1793911886.7394612,
-    "ast_hash": "1f9ff43942d6668cf304e3f15dcde7aa",
-    "semantic_hash": ""
-  },
-  "code/MATLAB/polos_ceros.m": {
-    "mtime": 1793911468.035995,
-    "seen": 1793911886.7394612,
-    "ast_hash": "665dd0406e0b12f712d8462b890fed7b",
-    "semantic_hash": ""
+    "mtime": 1796143414.9632318,
+    "seen": 1796143501.6521275,
+    "ast_hash": "13617bf1d0e775638afc4d9dd77fd47c",
+    "semantic_hash": "13617bf1d0e775638afc4d9dd77fd47c"
   },
   "code/MATLAB/polosandzero_car.m": {
-    "mtime": 1793911468.035995,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1530652,
+    "seen": 1796143501.6521275,
     "ast_hash": "5c5c65d27bd05d86d448ada2dc1e1909",
-    "semantic_hash": ""
-  },
-  "code/MATLAB/simular_sistema.m": {
-    "mtime": 1793911468.0379994,
-    "seen": 1793911886.7394612,
-    "ast_hash": "7c78fd178434bf20572b98dda979b576",
-    "semantic_hash": ""
-  },
-  "code/MATLAB/sintonizar_loop_shaping.m": {
-    "mtime": 1793911468.0379994,
-    "seen": 1793911886.7394612,
-    "ast_hash": "03302a5f414a393774341aa0fe7ee01f",
-    "semantic_hash": ""
+    "semantic_hash": "5c5c65d27bd05d86d448ada2dc1e1909"
   },
   "README.md": {
-    "mtime": 1793911467.4801157,
-    "seen": 1793911886.7394612,
-    "ast_hash": "388d66c236a26b0f83fab31103a86dcc",
-    "semantic_hash": ""
+    "mtime": 1796143415.0016284,
+    "seen": 1796143501.6521275,
+    "ast_hash": "5662a93ba05afe5fd0ef3b488d58defa",
+    "semantic_hash": "5662a93ba05afe5fd0ef3b488d58defa"
   },
   "code/C/README.md": {
-    "mtime": 1793911467.515751,
-    "seen": 1793911886.7394612,
-    "ast_hash": "b081d23fb608c7a6ae5831fd2e38bab9",
-    "semantic_hash": ""
+    "mtime": 1796141911.446694,
+    "seen": 1796143501.6521275,
+    "ast_hash": "1e2bf683699bbdf58493d7aab14da428",
+    "semantic_hash": "1e2bf683699bbdf58493d7aab14da428"
   },
   "code/C/esp32_base_potenciometro/CMakeLists.txt": {
-    "mtime": 1793911467.5177562,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.0863595,
+    "seen": 1796143501.6521275,
     "ast_hash": "00506c02fa3eb4f9f7242246508e5444",
-    "semantic_hash": ""
+    "semantic_hash": "00506c02fa3eb4f9f7242246508e5444"
   },
   "code/C/esp32_base_potenciometro/main/CMakeLists.txt": {
-    "mtime": 1793911467.5177562,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.0863595,
+    "seen": 1796143501.6521275,
     "ast_hash": "377bfecd36ffc371694cf496cef7d0cb",
-    "semantic_hash": ""
+    "semantic_hash": "377bfecd36ffc371694cf496cef7d0cb"
   },
   "code/C/esp32_carro_control/CMakeLists.txt": {
-    "mtime": 1793911467.6968455,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.0973704,
+    "seen": 1796143501.6521275,
     "ast_hash": "062787a8d87f17aee8794e05ab2d46f3",
-    "semantic_hash": ""
+    "semantic_hash": "062787a8d87f17aee8794e05ab2d46f3"
   },
   "code/C/esp32_carro_control/main/CMakeLists.txt": {
-    "mtime": 1793911467.6968455,
-    "seen": 1793911886.7394612,
-    "ast_hash": "5974c87feda839fb876bce35974e8823",
-    "semantic_hash": ""
+    "mtime": 1796141437.6033418,
+    "seen": 1796143501.6521275,
+    "ast_hash": "8f29de4fd9129d33f3151ff9c4614b0b",
+    "semantic_hash": "8f29de4fd9129d33f3151ff9c4614b0b"
   },
   "control/estrategias_control.md": {
-    "mtime": 1793911592.0292697,
-    "seen": 1793911886.7394612,
-    "ast_hash": "829398f10dca042fb1e49c58f3b542fb",
-    "semantic_hash": ""
+    "mtime": 1796141868.1931522,
+    "seen": 1796143501.6521275,
+    "ast_hash": "801e7d87673d8f6d34a7a4fb0c882cf7",
+    "semantic_hash": "801e7d87673d8f6d34a7a4fb0c882cf7"
   },
   "especificaciones/arquitectura_sistema.md": {
-    "mtime": 1793911592.0701632,
-    "seen": 1793911886.7394612,
-    "ast_hash": "4131f6d2cb54ce252fb0a713c4c3e36f",
-    "semantic_hash": ""
+    "mtime": 1796141911.3888855,
+    "seen": 1796143501.6521275,
+    "ast_hash": "99ec7657ef4fac47b2600c7bb961720c",
+    "semantic_hash": "99ec7657ef4fac47b2600c7bb961720c"
   },
   "especificaciones/especificaciones_carro.md": {
-    "mtime": 1793911592.1105456,
-    "seen": 1793911886.7394612,
-    "ast_hash": "ddd714f574dbebf61d9e18baee571c57",
-    "semantic_hash": ""
+    "mtime": 1796141911.3913107,
+    "seen": 1796143501.6521275,
+    "ast_hash": "c4551abaf3fd43e97d5269cb94748e33",
+    "semantic_hash": "c4551abaf3fd43e97d5269cb94748e33"
   },
   "especificaciones/especificaciones_compuerta.md": {
-    "mtime": 1793911592.151,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1623924,
+    "seen": 1796143501.6521275,
     "ast_hash": "9bb367587e6ae44a9459d5e009564327",
-    "semantic_hash": ""
+    "semantic_hash": "9bb367587e6ae44a9459d5e009564327"
   },
   "especificaciones/especificaciones_ventilador.md": {
-    "mtime": 1793911592.1816528,
-    "seen": 1793911886.7394612,
-    "ast_hash": "740138f6d56d42a39fe6a9472c3a3295",
-    "semantic_hash": ""
-  },
-  "code/MATLAB/Outputs/preview/antes_root.png": {
-    "mtime": 1793911467.8559594,
-    "seen": 1793911886.7394612,
-    "ast_hash": "6e64f237f2c8a61c82878c7558c59ce7",
-    "semantic_hash": ""
-  },
-  "code/MATLAB/Outputs/preview/v1_root.png": {
-    "mtime": 1793911467.8770401,
-    "seen": 1793911886.7394612,
-    "ast_hash": "f8a0e9b5a3931cfec962c9abd73d6a97",
-    "semantic_hash": ""
-  },
-  "code/MATLAB/Outputs/preview/v2_root.png": {
-    "mtime": 1793911467.8924184,
-    "seen": 1793911886.7394612,
-    "ast_hash": "22e92be4cfe3e9186fa2f87c14762b50",
-    "semantic_hash": ""
+    "mtime": 1796141911.3959355,
+    "seen": 1796143501.6521275,
+    "ast_hash": "3bc6fa966f35dbc501d325f4f92ea804",
+    "semantic_hash": "3bc6fa966f35dbc501d325f4f92ea804"
   },
   "outputs/animacion_carro_lejos.gif": {
-    "mtime": 1793911468.231955,
-    "seen": 1793911886.7394612,
-    "ast_hash": "2b869fba0327914cb3f521c08a12901e",
-    "semantic_hash": ""
-  },
-  "outputs/comparacion_loop_shaping.png": {
-    "mtime": 1793911468.359518,
-    "seen": 1793911886.7394612,
-    "ast_hash": "67b3a5de8725a07a1a8ca05e7cc96eb0",
+    "mtime": 1796144116.6627986,
+    "seen": 1796144242.130583,
+    "ast_hash": "5900d5d5e367f0d4dc2ed855ff5fe249",
     "semantic_hash": ""
   },
   "outputs/animacion_carro_lejos.mp4": {
-    "mtime": 1793911468.3435123,
-    "seen": 1793911886.7394612,
-    "ast_hash": "9d4224e2b425dba62359a1ae9a2a0637",
+    "mtime": 1796144116.758412,
+    "seen": 1796144242.130583,
+    "ast_hash": "bf467fabeb1f5c425f3c76fce208992d",
     "semantic_hash": ""
   },
   "code/MATLAB/gui_esp32.m": {
-    "mtime": 1793911467.9154084,
-    "seen": 1793911886.7394612,
-    "ast_hash": "a1897174640efa3fcc2bdd1accfec253",
-    "semantic_hash": ""
+    "mtime": 1796141817.7200997,
+    "seen": 1796143501.6521275,
+    "ast_hash": "3315667339c0ac0387be698df66d1fa7",
+    "semantic_hash": "3315667339c0ac0387be698df66d1fa7"
   },
   "code/MATLAB/test_gui_esp32.m": {
-    "mtime": 1793911468.0379994,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.155571,
+    "seen": 1796143501.6521275,
     "ast_hash": "a50e90a440ff9048e295479671bbe91c",
-    "semantic_hash": ""
-  },
-  "code/C/esp32_carro_control/main/lqr_simo.c": {
-    "mtime": 1793911467.784227,
-    "seen": 1793911886.7384562,
-    "ast_hash": "1c94c91cfe5cb2b59f5561df8a1930ec",
-    "semantic_hash": ""
-  },
-  "code/C/esp32_carro_control/main/lqr_simo.h": {
-    "mtime": 1793911467.784227,
-    "seen": 1793911886.7394612,
-    "ast_hash": "736df37236835f26d290e93d4c0e0b10",
-    "semantic_hash": ""
-  },
-  "code/C/esp32_carro_control/main/lqr_tablas.h": {
-    "mtime": 1793911467.784227,
-    "seen": 1793911886.7394612,
-    "ast_hash": "473c6840b8a3a26471dd01179de4ea36",
-    "semantic_hash": ""
+    "semantic_hash": "a50e90a440ff9048e295479671bbe91c"
   },
   "code/C/test/test_control.c": {
-    "mtime": 1793911467.8398688,
-    "seen": 1793911886.7394612,
-    "ast_hash": "a824089350126e0c64d21843660e7767",
-    "semantic_hash": ""
-  },
-  "code/MATLAB/exportar_lqr_c.m": {
-    "mtime": 1793911467.9083714,
-    "seen": 1793911886.7394612,
-    "ast_hash": "cfd092da4461772450624e27508e01f8",
-    "semantic_hash": ""
+    "mtime": 1796141612.1693773,
+    "seen": 1796143501.6521275,
+    "ast_hash": "23a3d04528cfd22bd1882d7f2db00a72",
+    "semantic_hash": "23a3d04528cfd22bd1882d7f2db00a72"
   },
   "code/C/esp32_carro_control/main/status_led.c": {
-    "mtime": 1793911467.7862337,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1152458,
+    "seen": 1796143501.6521275,
     "ast_hash": "8b52c57fcc81532aa02d46f8ee3d16e9",
-    "semantic_hash": ""
+    "semantic_hash": "8b52c57fcc81532aa02d46f8ee3d16e9"
   },
   "code/C/esp32_carro_control/main/status_led.h": {
-    "mtime": 1793911467.7862337,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1152458,
+    "seen": 1796143501.6521275,
     "ast_hash": "6e375b99b3ff1d457b5c2c58e0b6cec3",
-    "semantic_hash": ""
+    "semantic_hash": "6e375b99b3ff1d457b5c2c58e0b6cec3"
   },
   "code/C/esp32_prueba_motores/main/main.c": {
-    "mtime": 1793911467.808089,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1231298,
+    "seen": 1796143501.6521275,
     "ast_hash": "1571be9e7849b0edaba2ae861f1dc1d8",
-    "semantic_hash": ""
+    "semantic_hash": "1571be9e7849b0edaba2ae861f1dc1d8"
   },
   "code/C/esp32_prueba_motores/CMakeLists.txt": {
-    "mtime": 1793911467.8065827,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1201534,
+    "seen": 1796143501.6521275,
     "ast_hash": "c4427d28659ba2e853d4f3b5bf5a8b5d",
-    "semantic_hash": ""
+    "semantic_hash": "c4427d28659ba2e853d4f3b5bf5a8b5d"
   },
   "code/C/esp32_prueba_motores/main/CMakeLists.txt": {
-    "mtime": 1793911467.8065827,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1231298,
+    "seen": 1796143501.6521275,
     "ast_hash": "aadca2e0390b2de61466f7c98408fe1b",
-    "semantic_hash": ""
+    "semantic_hash": "aadca2e0390b2de61466f7c98408fe1b"
   },
   "code/C/test/CMakeLists.txt": {
-    "mtime": 1793911467.8398688,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.1270814,
+    "seen": 1796143501.6521275,
     "ast_hash": "f9641cace402550d5259c875c32bda9d",
-    "semantic_hash": ""
+    "semantic_hash": "f9641cace402550d5259c875c32bda9d"
   },
   "code/C/test/main/CMakeLists.txt": {
-    "mtime": 1793911467.8398688,
-    "seen": 1793911886.7394612,
-    "ast_hash": "2d1578a74b4f1a2377fbc44b42bf3714",
-    "semantic_hash": ""
+    "mtime": 1796141479.912285,
+    "seen": 1796143501.6521275,
+    "ast_hash": "5c6db5ea852c6ced94c8db5b60fb3602",
+    "semantic_hash": "5c6db5ea852c6ced94c8db5b60fb3602"
   },
   "outputs/presentacion/build.py": {
-    "mtime": 1793911877.8756044,
-    "seen": 1793911886.7394612,
+    "mtime": 1796140052.4028423,
+    "seen": 1796143501.6521275,
     "ast_hash": "8366d8ef38571b819f5a0e565efc2a4d",
-    "semantic_hash": ""
-  },
-  "outputs/presentacion/img/hinf.json": {
-    "mtime": 1793911877.9241285,
-    "seen": 1793911886.7394612,
-    "ast_hash": "0bd137b36cc556fddb896f93c4f6d332",
-    "semantic_hash": ""
+    "semantic_hash": "8366d8ef38571b819f5a0e565efc2a4d"
   },
   "outputs/presentacion/img/metricas.json": {
-    "mtime": 1793911877.9241285,
-    "seen": 1793911886.7394612,
-    "ast_hash": "541da937dca4f3a526cb2294ddf5a9c6",
-    "semantic_hash": ""
-  },
-  "outputs/presentacion/matlab/evaluar_hinf.m": {
-    "mtime": 1793911877.9261348,
-    "seen": 1793911886.7394612,
-    "ast_hash": "bcc1b81110f315d47ad312a146b5887b",
+    "mtime": 1796143921.0062344,
+    "seen": 1796144242.130583,
+    "ast_hash": "5b9fb7e3728b5c93dc2eaf5fd1f5ae2d",
     "semantic_hash": ""
   },
   "outputs/presentacion/matlab/generar_figuras.m": {
-    "mtime": 1793911877.9281409,
-    "seen": 1793911886.7394612,
-    "ast_hash": "f17540b5439887f10b294729e3c7fb53",
+    "mtime": 1796143867.801781,
+    "seen": 1796144242.130583,
+    "ast_hash": "30b5c38468857167dd87d7fcf23afa3b",
     "semantic_hash": ""
   },
   "outputs/presentacion/index.html": {
-    "mtime": 1793911877.9261348,
-    "seen": 1793911886.7394612,
-    "ast_hash": "2b3fb2ab35ca80dfa7003fb21e90534a",
+    "mtime": 1796144193.8914897,
+    "seen": 1796144242.130583,
+    "ast_hash": "4a75dcf0a823b8043d4bb156d7a90de7",
     "semantic_hash": ""
   },
   "outputs/presentacion/img/animacion.gif": {
-    "mtime": 1793911877.9071784,
-    "seen": 1793911886.7394612,
-    "ast_hash": "65cfd48fdfcc7b7fc34ac0de7f4ace09",
+    "mtime": 1796144116.8787272,
+    "seen": 1796144242.130583,
+    "ast_hash": "5900d5d5e367f0d4dc2ed855ff5fe249",
     "semantic_hash": ""
   },
   "outputs/presentacion/img/f1_nominal.png": {
-    "mtime": 1793911877.9091847,
-    "seen": 1793911886.7394612,
-    "ast_hash": "c78cfe307198ce5c083f84f1ba2f609e",
+    "mtime": 1796143878.771626,
+    "seen": 1796144242.130583,
+    "ast_hash": "b5db821d5f2c26c27ad16503d4f3b736",
     "semantic_hash": ""
   },
   "outputs/presentacion/img/f2_carro_actua.png": {
-    "mtime": 1793911877.9091847,
-    "seen": 1793911886.7394612,
-    "ast_hash": "8a5bf59e9b0c47535db72efb9cb3d2cb",
+    "mtime": 1796143891.1658976,
+    "seen": 1796144242.130583,
+    "ast_hash": "6c8e158a2ac3b59e9e9c009004e6e027",
     "semantic_hash": ""
   },
   "outputs/presentacion/img/f3_perturbaciones.png": {
-    "mtime": 1793911877.91119,
-    "seen": 1793911886.7394612,
-    "ast_hash": "462623b3f0b33c9ca90caf48311b1de1",
+    "mtime": 1796143899.2865963,
+    "seen": 1796144242.130583,
+    "ast_hash": "1dc9fe3971f851195fb9d5ddf7304c02",
     "semantic_hash": ""
   },
   "outputs/presentacion/img/f4_comparativa.png": {
-    "mtime": 1793911877.913198,
-    "seen": 1793911886.7394612,
-    "ast_hash": "f9071fceb9ad5110e870e89ff3fb87f5",
+    "mtime": 1796143909.3678503,
+    "seen": 1796144242.130583,
+    "ast_hash": "8988e9ffe3e87148a16fc0a5792aed24",
     "semantic_hash": ""
   },
   "outputs/presentacion/img/f5_polos.png": {
-    "mtime": 1793911877.913198,
-    "seen": 1793911886.7394612,
-    "ast_hash": "bf760858cc99acd9ccce06f46fe79453",
+    "mtime": 1796143915.0265615,
+    "seen": 1796144242.130583,
+    "ast_hash": "ac4beb9cc3958a4ce912428feef54649",
     "semantic_hash": ""
   },
   "outputs/presentacion/img/f6_banco.png": {
-    "mtime": 1793911877.9167144,
-    "seen": 1793911886.7394612,
-    "ast_hash": "4b7c4f668905f59662fc89a29f9249db",
+    "mtime": 1796143920.6816795,
+    "seen": 1796144242.130583,
+    "ast_hash": "b88f556d1722b2fe5edc58715b529e29",
+    "semantic_hash": ""
+  },
+  "code/C/esp32_carro_control/main/pid_cascada.c": {
+    "mtime": 1796141665.8218307,
+    "seen": 1796143501.6521275,
+    "ast_hash": "2141d757f5ee4313634f716256a410dc",
+    "semantic_hash": "2141d757f5ee4313634f716256a410dc"
+  },
+  "code/C/esp32_carro_control/main/pid_cascada.h": {
+    "mtime": 1796141398.7482333,
+    "seen": 1796143501.6521275,
+    "ast_hash": "59d464e7b15e9bc567f3ec8097195be8",
+    "semantic_hash": "59d464e7b15e9bc567f3ec8097195be8"
+  },
+  "code/C/esp32_carro_control/main/pid_params.h": {
+    "mtime": 1796143329.5862978,
+    "seen": 1796143501.6521275,
+    "ast_hash": "4ffa9a77266998f1b7eb6eea7af68f63",
+    "semantic_hash": "4ffa9a77266998f1b7eb6eea7af68f63"
+  },
+  "code/MATLAB/crear_controlador_pid.m": {
+    "mtime": 1796141740.1666253,
+    "seen": 1796143501.6521275,
+    "ast_hash": "068194b9d93ad348f6b5a08f80c5c18f",
+    "semantic_hash": "068194b9d93ad348f6b5a08f80c5c18f"
+  },
+  "code/MATLAB/exportar_pid_c.m": {
+    "mtime": 1796141417.532663,
+    "seen": 1796143501.6521275,
+    "ast_hash": "06a68e78163fc2cf364bcb1dedadbb05",
+    "semantic_hash": "06a68e78163fc2cf364bcb1dedadbb05"
+  },
+  "code/MATLAB/pid_cascada.m": {
+    "mtime": 1796141665.8385706,
+    "seen": 1796143501.6521275,
+    "ast_hash": "b524c9eb14ff197a089437175a24852c",
+    "semantic_hash": "b524c9eb14ff197a089437175a24852c"
+  },
+  "code/MATLAB/outputs/analisis_pid_cascada.png": {
+    "mtime": 1796143328.6752186,
+    "seen": 1796144242.130583,
+    "ast_hash": "396eab25260b4136fd2ca4bcc11197a0",
+    "semantic_hash": ""
+  },
+  "code/MATLAB/outputs/animacion_carro_lejos.gif": {
+    "mtime": 1796144106.6250894,
+    "seen": 1796144242.130583,
+    "ast_hash": "5900d5d5e367f0d4dc2ed855ff5fe249",
+    "semantic_hash": ""
+  },
+  "code/MATLAB/outputs/simulacion_pid_cascada.png": {
+    "mtime": 1796143254.6828015,
+    "seen": 1796144242.130583,
+    "ast_hash": "12b2af85e03b142dc7cb1171461bf07d",
+    "semantic_hash": ""
+  },
+  "code/MATLAB/outputs/animacion_carro_lejos.mp4": {
+    "mtime": 1796144106.8662066,
+    "seen": 1796144242.130583,
+    "ast_hash": "bf467fabeb1f5c425f3c76fce208992d",
     "semantic_hash": ""
   }
 }

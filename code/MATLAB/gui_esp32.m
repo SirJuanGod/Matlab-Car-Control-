@@ -1,9 +1,9 @@
 function fig = gui_esp32()
 %GUI_ESP32 Interfaz en tiempo real con el hardware (Estacion Base ESP32 por UART).
-% El control (LQR+I SIMO) corre en el ESP32 del carro; esta interfaz solo lee la telemetria $TEL
+% El control (cascada de PID) corre en el ESP32 del carro; esta interfaz solo lee la telemetria $TEL
 % y envia la consigna $CMD (angulo, motores y ventilador; protocolo: code/C/README.md, 2.1).
 % Muestra en vivo theta, la senal PWM enviada al ventilador (grafica + indicador numerico
-% con min/max y saturacion), la distancia estimada por la IMU con la d_ref que fija el LQR,
+% con min/max y saturacion), la distancia estimada por la IMU con la d_ref que fija el lazo 2,
 % y el esfuerzo del carro. No envia nada hasta que el usuario cambia algo, y cerrarla no
 % detiene el sistema (para eso esta PARADA). Al cerrar deja los datos en 'datos_esp32'.
 % Cierra 'idf.py monitor' antes: el COM no se comparte.
@@ -71,7 +71,7 @@ pg.RowHeight{14} = 40; % el texto ocupa dos lineas
 % ---- Graficas ----
 ag = uigridlayout(gl,[2 2]);
 titulos = {'Angulo de la compuerta \theta','Senal PWM enviada al ventilador [%]', ...
-           'Distancia carro-compuerta d (IMU) y d_{ref} del LQR','Esfuerzo de los motores del carro [%]'};
+           'Distancia carro-compuerta d (IMU) y d_{ref} del lazo 2','Esfuerzo de los motores del carro [%]'};
 ylabs = {'\theta [deg]','PWM [%]','d [cm]','u_{car} [%]'};
 axs = gobjects(1,4);
 for k = 1:4

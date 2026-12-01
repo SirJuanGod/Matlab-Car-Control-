@@ -19,7 +19,7 @@
 typedef struct {
     uint32_t seq_num;          // Contador secuencial de trama
     float    theta_meas_deg;   // Angulo medido de la compuerta por ADC [0.0 - 90.0 deg]
-    float    theta_ref_deg;    // Consigna de angulo deseada [deg] (d_ref la calcula el LQR del carro)
+    float    theta_ref_deg;    // Consigna de angulo deseada [deg] (d_ref la calcula el lazo 2 del carro)
     uint8_t  enable_motors;    // 1: Habilitar motores de traccion, 0: Parada segura
     uint8_t  enable_fan;       // 1: Habilitar ventilador, 0: Ventilador apagado
     uint16_t checksum;         // Suma de comprobacion

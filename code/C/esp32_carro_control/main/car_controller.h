@@ -7,7 +7,7 @@
 typedef struct {
     float u_car_percent;    // Esfuerzo de traccion calculado [-100, 100] %
     float u_fan_percent;    // Esfuerzo de ventilador [10, 90] % (0 con el ventilador apagado)
-    float d_ref_cm;         // Consigna de distancia que fija el LQR SIMO [cm]
+    float d_ref_cm;         // Consigna de distancia que fija el PI de punto medio (lazo 2) [cm]
     float error_dist_cm;    // Error de distancia d_est - d_ref [cm]
 } controller_output_t;
 
@@ -17,10 +17,11 @@ typedef struct {
 void car_controller_init(float theta_meas_deg);
 
 /**
- * @brief Un ciclo de control: LQR+I SIMO del angulo (PWM del ventilador y d_ref) y PID de distancia del carro.
+ * @brief Un ciclo de la cascada de PID: PID de angulo (PWM del ventilador), PI de punto medio (d_ref)
+ *        y PID de posicion del carro (u_car).
  *
  * Mientras un actuador esta apagado su controlador se mantiene en reposo (sin acumular error):
- * con el ventilador apagado el LQR se reinicia y el carro se queda donde esta.
+ * con el ventilador apagado la cascada se reinicia y el carro se queda donde esta.
  *
  * @param d_est_cm Distancia estimada por Kalman [cm].
  * @param v_est_ms Velocidad estimada por Kalman [m/s].

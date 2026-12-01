@@ -18,7 +18,7 @@ static adc_oneshot_unit_handle_t s_adc1_handle = NULL;
 
 // Filtro de Kalman de 2 estados [theta, omega] con modelo de velocidad constante.
 // A diferencia de un pasa-bajas de 1er orden, sigue rampas sin error de retardo en
-// regimen permanente, asi que reduce el ruido sin agregar el atraso que el LQR no modela.
+// regimen permanente, asi que reduce el ruido sin agregar un atraso apreciable al lazo del PID de angulo.
 typedef struct {
     float theta;      // [deg]
     float omega;      // [deg/s]
