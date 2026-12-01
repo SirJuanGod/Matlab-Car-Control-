@@ -1,7 +1,7 @@
 %% generar_figuras.m — Figuras de resultados para la presentacion.
-% Corre el modelo no lineal (modelo_miso_compuerta.slx) en varios escenarios,
-% la comparativa de simular_sistema.m y una prueba de banco EMULADA
-% (simulacion con parametros desajustados + ruido de sensor/turbulencia).
+% Corre el modelo no lineal (modelo_miso_compuerta.slx, cascada de PID) en varios escenarios,
+% la comparativa cascada vs lazo 1 solo y PID anterior vs actual, el mapa de polos y ceros del
+% lazo 1 y una prueba de banco EMULADA (parametros desajustados + ruido de sensor/turbulencia).
 % Uso: matlab -batch "run('outputs/presentacion/matlab/generar_figuras.m')"
 
 set(0, 'DefaultFigureVisible', 'off');
@@ -37,8 +37,8 @@ nom = struct('t', t, 'th', th, 'tp', tp, 'p', p, 'td', td, 'd', d);
 
 %% 2. Carro lejos (18 cm) y consigna baja (8 deg)
 fprintf('[2] carro lejos / consigna baja\n');
-oL = correr(mdl, struct('pert_tau_mNm', 0, 'd_ini_cm', 18));
-oB = correr(mdl, struct('pert_tau_mNm', 0, 'theta_ref_deg', 8));
+oL = correr(mdl, struct('pert_tau_mNm', 0, 'd_ini_cm', 18, 't_sim', 20));
+oB = correr(mdl, struct('pert_tau_mNm', 0, 'theta_ref_deg', 8, 't_sim', 20));
 [tL, thL] = sig(oL.theta_out); thL = rad2deg(thL);
 [tB, thB] = sig(oB.theta_out); thB = rad2deg(thB);
 M.lejos = metricas(tL, thL, 35, oL);  M.baja = metricas(tB, thB, 8, oB);
@@ -71,52 +71,59 @@ for k = 1:3
     yline(ax, 35, '--', 'Color', C.gray, 'LineWidth', 2);
     [tk, thk] = sig(casos{k,1}.theta_out); thk = rad2deg(thk);
     plot(ax, tk, thk, 'Color', C.blue, 'LineWidth', 3.5);
-    estilo(ax, '\theta  [°]', casos{k,2}); xlabel(ax, 't  [s]'); ylim(ax, [0 55]);
+    estilo(ax, '\theta  [°]', casos{k,2}); xlabel(ax, 't  [s]'); ylim(ax, [0 65]);
     M.(nombres{k}) = metricas(tk, thk, 35, casos{k,1});
 end
 guardar(f, fullfile(dirImg, 'f3_perturbaciones.png'));
 
-%% 4. Comparativa de controladores (simular_sistema.m: el carro retrocede sin avisar)
+%% 4. Comparativa: cascada vs lazo 1 solo (ventilador pierde 70 %) y PID anterior vs actual (60 deg)
 fprintf('[4] comparativa\n');
-try
-    [R, ts4, dr, ref4] = correr_comparativa();   % en una funcion: simular_sistema hace 'clear'
-    f = fig([1350 800]); tl = tiledlayout(f, 1, 2, 'TileSpacing', 'loose', 'Padding', 'compact');
-    ax = nexttile(tl); hold(ax, 'on');
-    xregion(ax, 3.5, ts4(end), 'FaceColor', C.red, 'FaceAlpha', 0.07, 'HandleVisibility', 'off');
-    plot(ax, ts4, rad2deg(ref4), '--', 'Color', C.gray, 'LineWidth', 2, 'DisplayName', 'Referencia');
-    cols = {C.orange, C.blue, C.green};
-    labs = {'PID rápido', 'LQR+I', 'Loop shaping'};
-    for m = [1 3 2]
-        plot(ax, ts4, R.(sprintf('modo_%d', m)).theta, 'Color', cols{m}, 'LineWidth', 3.5, 'DisplayName', labs{m});
-    end
-    estilo(ax, '\theta  [°]', 'Escalón + carro retrocede en t = 3.5 s'); xlabel(ax, 't  [s]');
-    legend(ax, 'Location', 'southeast', 'Box', 'off', 'FontSize', 25);
-    ax = nexttile(tl); plot(ax, ts4, dr*100, 'Color', C.ink, 'LineWidth', 4);
-    estilo(ax, 'd  [cm]', 'Distancia real (no informada)'); xlabel(ax, 't  [s]'); ylim(ax, [9 15]);
-    guardar(f, fullfile(dirImg, 'f4_comparativa.png'));
-catch e
-    fprintf('  comparativa fallo: %s\n', e.message);
-end
-set(0, 'DefaultFigureVisible', 'off');
+degr = struct('pert_tau_mNm', 0, 'fan_fac', 0.3, 'fan_t0', 3, 'fan_dur', 12, 't_sim', 30);
+oC = correr(mdl, degr);
+oS = correr(mdl, setfield(setfield(degr, 'mr_u_hi', 1e3), 'mr_u_lo', -1e3));   % banda infinita: lazo 2 apagado
+oA = correr(mdl, struct('pert_tau_mNm', 0, 'theta_ref_deg', 60, 'pid_Kp', 10.701, 'pid_Ki', 128.763, 'pid_Kd', 1.646));
+oP = correr(mdl, struct('pert_tau_mNm', 0, 'theta_ref_deg', 60));
+[tC, thC] = sig(oC.theta_out); thC = rad2deg(thC);  [tS, thS] = sig(oS.theta_out); thS = rad2deg(thS);
+[tA, thA] = sig(oA.theta_out); thA = rad2deg(thA);  [tP, thP] = sig(oP.theta_out); thP = rad2deg(thP);
+M.cascada_degradacion = metricas(tC, thC, 35, oC);  M.solo_lazo1_degradacion = metricas(tS, thS, 35, oS);
+M.pid_anterior_60 = metricas(tA, thA, 60, oA);       M.pid_actual_60 = metricas(tP, thP, 60, oP);
+f = fig([1700 820]); tl = tiledlayout(f, 2, 2, 'TileSpacing', 'loose', 'Padding', 'compact');
+ax = nexttile(tl); hold(ax, 'on');
+xregion(ax, 3, 15, 'FaceColor', C.red, 'FaceAlpha', 0.08, 'HandleVisibility', 'off');
+yline(ax, 35, '--', 'Color', C.gray, 'LineWidth', 2, 'HandleVisibility', 'off');
+plot(ax, tS, thS, 'Color', C.orange, 'LineWidth', 3.5, 'DisplayName', 'Solo lazo 1');
+plot(ax, tC, thC, 'Color', C.blue, 'LineWidth', 3.5, 'DisplayName', 'Cascada');
+estilo(ax, '\theta  [°]', 'Ventilador pierde 70 %'); ylim(ax, [0 50]);
+legend(ax, 'Location', 'southeast', 'Box', 'off', 'FontSize', 23);
+ax = nexttile(tl, 2, [2 1]); hold(ax, 'on');
+yline(ax, 60, '--', 'Color', C.gray, 'LineWidth', 2, 'HandleVisibility', 'off');
+plot(ax, tA, thA, 'Color', C.red, 'LineWidth', 3.5, 'DisplayName', 'PID anterior');
+plot(ax, tP, thP, 'Color', C.blue, 'LineWidth', 3.5, 'DisplayName', 'PID actual');
+estilo(ax, '\theta  [°]', 'Escalón a 60°'); xlabel(ax, 't  [s]'); xlim(ax, [0 5]); ylim(ax, [0 80]);
+legend(ax, 'Location', 'southeast', 'Box', 'off', 'FontSize', 23);
+ax = nexttile(tl, 3); hold(ax, 'on');
+[t1, d1] = sig(oS.d_out); [t2, d2] = sig(oC.d_out);
+plot(ax, t1, d1*100, 'Color', C.orange, 'LineWidth', 3); plot(ax, t2, d2*100, 'Color', C.blue, 'LineWidth', 3.5);
+estilo(ax, 'd  [cm]', 'Distancia del carro'); xlabel(ax, 't  [s]'); ylim(ax, [5 12]);
+guardar(f, fullfile(dirImg, 'f4_comparativa.png'));
 
-%% 5. Mapa de polos (punto nominal 35 deg, 10 cm; valores de lqr_simo / README §5.4)
+%% 5. Mapa de polos y ceros del lazo 1 (punto nominal 35 deg, 10 cm)
 fprintf('[5] polos\n');
-pa = [0, -2.5+7.35i, -2.5-7.35i, -6.67, -1.25];
-pc = [-15.47+18.48i, -15.47-18.48i, -12.3, -1.8, -1];
+evalin('base', sprintf('clear ovr; run(''%s'');', strrep(PRES_INIT, '''', '''''')));
+Cth = evalin('base', 'C_theta');  Gp = evalin('base', 'G_comp*G_fan');
+pa = pole(Gp);  T1 = feedback(Cth*Gp, 1);  pc = pole(T1);  zc = zero(T1);
+pc = pc(real(pc) > -25);                      % el polo del filtro (-31) queda fuera del encuadre
 f = fig([1000 780]); ax = axes(f); hold(ax, 'on');
 xline(ax, 0, 'Color', C.gray, 'LineWidth', 1.5, 'HandleVisibility', 'off'); yline(ax, 0, 'Color', C.gray, 'LineWidth', 1.5, 'HandleVisibility', 'off');
-for z = [0.32 0.64]
-    r = linspace(0, 30, 50); a = acos(z);
-    plot(ax, -r*cos(a), r*sin(a), ':', 'Color', C.gray, 'LineWidth', 1.5, 'HandleVisibility', 'off');
-    plot(ax, -r*cos(a), -r*sin(a), ':', 'Color', C.gray, 'LineWidth', 1.5, 'HandleVisibility', 'off');
-end
-scatter(ax, real(pa), imag(pa), 420, C.red, 'x', 'LineWidth', 5, 'DisplayName', 'Lazo abierto');
-scatter(ax, real(pc), imag(pc), 320, C.blue, 'filled', 'DisplayName', 'Lazo cerrado LQR+I');
-text(ax, -2.2, 9.6, '\zeta = 0.32', 'FontSize', 28, 'Color', C.red, 'FontWeight', 'bold');
-text(ax, -14.5, 21.5, '\zeta = 0.64', 'FontSize', 28, 'Color', C.blue, 'FontWeight', 'bold');
-estilo(ax, 'Im  [rad/s]', ''); xlabel(ax, 'Re  [rad/s]'); xlim(ax, [-20 2]); ylim(ax, [-24 24]);
-legend(ax, 'Location', 'southwest', 'Box', 'off', 'FontSize', 26);
+scatter(ax, real(pa), imag(pa), 420, C.red, 'x', 'LineWidth', 5, 'DisplayName', 'Planta (lazo abierto)');
+scatter(ax, real(zc), imag(zc), 360, C.green, 'o', 'LineWidth', 4, 'DisplayName', 'Ceros del PID');
+scatter(ax, real(pc), imag(pc), 320, C.blue, 'filled', 'DisplayName', 'Lazo cerrado');
+zeta = -real(pc)./abs(pc);  [~, k] = max(zeta .* (imag(pc) > 0.1));
+text(ax, real(pc(k)) - 1, imag(pc(k)) + 1.8, sprintf('\\zeta = %.2f', zeta(k)), 'FontSize', 26, 'Color', C.blue, 'FontWeight', 'bold');
+estilo(ax, 'Im  [rad/s]', ''); xlabel(ax, 'Re  [rad/s]'); xlim(ax, [-10 1]); ylim(ax, [-11 11]);
+legend(ax, 'Location', 'southwest', 'Box', 'off', 'FontSize', 23);
 guardar(f, fullfile(dirImg, 'f5_polos.png'));
+M.polos_lazo_cerrado = mat2str(round(pole(T1).', 2));  M.ceros_pid = mat2str(round(zc.', 2));
 
 %% 6. Prueba de banco EMULADA: parametros desajustados + ruido de sensor y turbulencia
 fprintf('[6] banco emulado\n');
@@ -163,10 +170,6 @@ evalin('base', sprintf('usar_degradacion_fan = %d;', ov.usar_degradacion_fan));
 tic; out = sim(mdl); fprintf('   sim %.1f s\n', toc);
 end
 
-function [resultados, tspan, d_real, th_ref_prof] = correr_comparativa()
-simular_sistema;
-end
-
 function [t, x] = sig(ts)
 [t, ia] = unique(ts.Time); x = squeeze(ts.Data); x = x(ia);
 end
@@ -188,6 +191,7 @@ end
 
 function f = fig(sz)
 f = figure('Color', 'w', 'Units', 'pixels', 'Position', [0 0 sz], 'Visible', 'off');
+try, theme(f, 'light'); catch, end   % el escritorio de R2025a+ puede estar en tema oscuro
 end
 
 function estilo(ax, yl, tt)
