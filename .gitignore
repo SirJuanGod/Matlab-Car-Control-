@@ -59,3 +59,6 @@ desktop.ini
 code/C/test_control
 # sdkconfig generado al compilar el runner de pruebas (usa los valores por defecto)
 code/C/test/sdkconfig
+
+# Datos que guarda la interfaz Python
+code/Python/datos_esp32/
