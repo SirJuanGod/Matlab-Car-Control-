@@ -740,6 +740,7 @@ flowchart LR
 | `gui_simulacion.m` | Interfaz gráfica para elegir el controlador del lazo 1, cambiar parámetros y simular el modelo (barrer `ctrl_tipo` de 1 a 3 compara los tres) |
 | `gui_animacion.m` / `animar_sistema.m` | Cinemática animada del sistema (mp4, gif y PNG) |
 | `gui_esp32.m` | Interfaz en tiempo real con el hardware (estación base ESP32 por UART); permite cambiar el controlador del lazo 1 en marcha |
+| `code/Python/gui_esp32.py` | La misma interfaz de hardware en Python con PySide6, sin MATLAB (Windows y Linux; §8.10) |
 | `polosandzero_car.m` | LGR del PID del carro variando $K_p$ |
 
 ```matlab
@@ -786,7 +787,7 @@ Cada bloque de comandos de esta sección tiene un botón de copiar en GitHub (es
 
 * 2 placas ESP32 DevKit y 2 cables USB **de datos** (algunos cables solo cargan).
 * Windows con **ESP-IDF v6.1** (versión con la que se compiló y probó este firmware).
-* MATLAB con la función `serialport` (incluida desde R2019b) para la interfaz `gui_esp32`.
+* MATLAB con la función `serialport` (incluida desde R2019b) para la interfaz `gui_esp32`, o Python 3.9+ para la interfaz en Python (§8.10).
 
 ### 8.2 Conexiones
 
@@ -942,7 +943,40 @@ Para probar la interfaz sin hardware:
 runtests('test_gui_esp32')
 ```
 
-### 8.10 Problemas comunes
+### 8.10 Usar el sistema desde Python (sin MATLAB)
+
+`code/Python/gui_esp32.py` es la misma interfaz que `gui_esp32.m`, hecha con PySide6. Funciona en Windows y Linux, y se usa igual que en §8.9.
+
+1. Instala las dependencias una sola vez, mejor en un entorno virtual:
+
+   ```bash
+   cd code/Python
+   python -m venv .venv
+   .venv\Scripts\activate          # Windows (PowerShell)
+   source .venv/bin/activate        # Linux
+   pip install -r requirements.txt
+   ```
+
+2. Abre la interfaz con `python gui_esp32.py`.
+3. Elige el puerto (`COM5` en Windows, `/dev/ttyUSB0` en Linux; los adaptadores USB aparecen primero) y pulsa **Conectar**. Si no aparece, pulsa **Actualizar puertos** o escribe el nombre.
+4. El resto es igual que en §8.9: consigna, controlador del lazo 1, **Ventilador**, **Motores del carro** y **PARADA**.
+
+Diferencias con la versión MATLAB:
+
+* Los datos crudos se guardan como CSV en `code/Python/datos_esp32/` al desconectar, al cerrar la ventana o con **Guardar datos (CSV)**.
+* La consigna de ángulo se envía al pulsar Enter o las flechas del campo, no en cada tecla.
+* Los parámetros (consigna inicial, controlador, límites de PWM y de distancia) se leen de `code/MATLAB/init_parametros.m`: no hay que mantener dos copias.
+
+En Linux, si el puerto da *Permission denied*, agrega tu usuario al grupo `dialout` (`sudo usermod -aG dialout $USER`) y vuelve a iniciar sesión.
+
+Para probarla sin hardware (no abre ventanas):
+
+```bash
+cd code/Python
+pytest
+```
+
+### 8.11 Problemas comunes
 
 | Síntoma | Solución |
 |---|---|
