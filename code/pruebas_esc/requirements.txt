@@ -1,0 +1,4 @@
+numpy>=1.24
+pyserial>=3.5
+matplotlib>=3.6   # graficas (opcional)
+pytest>=7         # solo para las pruebas
