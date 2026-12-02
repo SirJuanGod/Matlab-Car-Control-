@@ -2,7 +2,10 @@
 #ifndef PID_PARAMS_H
 #define PID_PARAMS_H
 
-// Lazo 1: PID de angulo (theta -> PWM del ventilador)
+// Selector del lazo 1: 1 = PID, 2 = adelanto-atraso, 3 = realimentacion de estados
+#define CTRL_TIPO_DEFECTO 1  // controlador del lazo 1 al encender (la interfaz lo puede cambiar)
+
+// Lazo 1, tipo 1: PID de angulo (theta -> PWM del ventilador)
 #define PID_KP         15.0000000f  // ganancia proporcional [%/rad]
 #define PID_KI         100.000000f  // ganancia integral [%/(rad*s)]
 #define PID_KD         2.50000000f  // ganancia derivativa [%*s/rad]
@@ -13,6 +16,24 @@
 #define PID_TAU_REF    0.150000000f  // prefiltro de la referencia [s]
 #define PID_REF_RATE   3.49065850f  // limite de rampa de la referencia [rad/s]
 #define PID_GOV_RAD    1.57079633f  // gobernador: theta_ref <= theta_meas + esto [rad]
+
+// Lazo 1, tipo 2: adelanto-atraso K (s+zl)/(s+pl) (s+zg)/(s+pg) + prealimentacion de gravedad
+#define LL_K           444.276989f  // ganancia del compensador [%/rad]
+#define LL_ZL          1.71905068f  // cero del adelanto [rad/s]
+#define LL_PL          58.1716415f  // polo del adelanto [rad/s]
+#define LL_ZG          1.00000000f  // cero del atraso [rad/s]
+#define LL_PG          0.0100000000f  // polo del atraso [rad/s]
+#define LL_XG_LIM      80.8080808f  // limite del estado del atraso: aporte <= PWM_MAX - PWM_MIN
+#define FF_MGL_KM      49.0500000f  // m_g g l_c / k_m: PWM de equilibrio a 90 deg y d0 [%]
+#define FF_D0_M        0.100000000f  // distancia de referencia aerodinamica d0 [m]
+
+// Lazo 1, tipo 3: realimentacion de estados u = ki xi - k1 theta - k2 omega - k3 v_fan
+#define EP_K1          13.7678924f  // ganancia sobre theta [%/rad]
+#define EP_K2          7.95308883f  // ganancia sobre omega [%*s/rad]
+#define EP_K3          1.52000000f  // ganancia sobre el estado del ventilador [%/%]
+#define EP_KI          194.400000f  // ganancia integral [%/(rad*s)]
+#define EP_KT          10.0000000f  // ganancia de tracking del anti-windup [1/s]
+#define FAN_TAU        0.150000000f  // constante de tiempo del modelo del ventilador [s]
 
 // Lazo 2: PI de punto medio (demanda de PWM -> d_ref)
 #define MR_U_LO        15.0000000f  // por debajo de esta demanda el carro se aleja [%]

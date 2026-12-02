@@ -1,12 +1,14 @@
-%% pid_cascada.m — Control por PID en cascada: simulacion no lineal y metricas.
-% Tres PID en serie (ganancias en init_parametros.m):
-%   Lazo 1  PID de angulo      theta_ref - theta_meas -> u_PWM          (rapido, ~1 s)
+%% pid_cascada.m — Control en cascada: simulacion no lineal y comparacion de los tres controladores
+% del lazo 1. Ganancias en init_parametros.m:
+%   Lazo 1  Control de angulo  theta_ref - theta_meas -> u_PWM          (rapido, ~1 s)
+%           1 PID | 2 adelanto-atraso + prealimentacion | 3 realimentacion de estados
 %   Lazo 2  PI de punto medio  demanda de PWM          -> d_ref del carro (lento, ~3 s)
 %   Lazo 3  PID de posicion    d_ref - d               -> u_car         (medio, ~1 s)
-% Se compara la cascada completa contra el lazo 1 solo (carro quieto) en tres escenarios:
+% Los tres controladores corren con la cascada completa en cuatro escenarios:
 %   A) escalon 0 -> 35 deg y pulso de torque externo
 %   B) el ventilador pierde fuerza (fan_fac) y el carro tiene que acercarse
 %   C) consigna por debajo del angulo minimo que da el PWM minimo: el carro tiene que alejarse
+%   D) escalon a 60 deg con el carro a 7 cm (peor caso de robustez: ganancia aerodinamica x2)
 % Es la misma ley de control que el bloque Controlador_PID de modelo_miso_compuerta.slx y que
 % pid_cascada.c del ESP32 del carro. La distancia es la real (sin IMU): eso lo cubre el .slx.
 
@@ -15,7 +17,8 @@ clc; close all;
 run('init_parametros.m');
 
 graficar = true;      % false: solo imprime metricas (barridos)
-% Sobrescritura opcional desde el workspace: ovr_pid = struct('pid_Kp',12,'mr_Ki',0.1);
+tipos    = 1:3;       % controladores a comparar (p. ej. ctrl_tipo para ver solo el elegido)
+% Sobrescritura opcional desde el workspace: ovr_pid = struct('pid_Kp',12,'tipos',2);
 if exist('ovr_pid','var') && isstruct(ovr_pid)
     fn_o = fieldnames(ovr_pid);
     for i_o = 1:numel(fn_o), eval([fn_o{i_o} ' = ovr_pid.' fn_o{i_o} ';']); end
@@ -27,8 +30,10 @@ p = struct('g',g,'m_g',m_g,'l_c',l_c,'J_g',J_g,'b_c',b_c,'tau_f',tau_f,'k_m',k_m
     'm_car',m_car,'car_b',car_b,'F_max',car_F_max,'car_Kp',car_Kp,'car_Ki',car_Ki,'car_Kd',car_Kd, ...
     'car_db',car_deadband,'tau_ref',tau_ref,'ref_rate',deg2rad(ref_rate_deg), ...
     'Kp',pid_Kp,'Ki',pid_Ki,'Kd',pid_Kd,'N',pid_N,'Kt',pid_Kt, ...
+    'll_K',ll_K,'ll_zl',ll_zl,'ll_pl',ll_pl,'ll_zg',ll_zg,'ll_pg',ll_pg,'ll_xg_lim',ll_xg_lim, ...
+    'ep_K1',ep_K1,'ep_K2',ep_K2,'ep_K3',ep_K3,'ep_Ki',ep_Ki,'ep_Kt',ep_Kt, ...
     'mr_lo',mr_u_lo,'mr_hi',mr_u_hi,'mr_tau',mr_tau,'mr_Kp',mr_Kp,'mr_Ki',mr_Ki, ...
-    'mr_d_min',mr_d_min,'mr_clip',mr_u_clip);
+    'mr_d_min',mr_d_min,'mr_clip',mr_u_clip,'tipo',1);
 
 %% --- 1. Escenarios ---
 esc(1) = struct('nombre','A) Escalon 0 -> 35 deg y pulso de 1 mN m','th1',35,'T',10, ...
@@ -37,62 +42,76 @@ esc(2) = struct('nombre','B) El ventilador pierde el 70 % de fuerza (t = 3 a 15 
                 'dist',[0 0 0],'fan',[3 12 0.3],'d_ini',d_ini);
 esc(3) = struct('nombre','C) Consigna de 8 deg (menor que el minimo con PWM 10 %)','th1',8,'T',20, ...
                 'dist',[0 0 0],'fan',[0 1 1],'d_ini',d_ini);
+esc(4) = struct('nombre','D) Escalon 0 -> 60 deg con el carro a 7 cm','th1',60,'T',10, ...
+                'dist',[0 0 0],'fan',[0 1 1],'d_ini',0.07);
 
 fprintf('\n=================================================================\n');
-fprintf('  PID EN CASCADA: lazo 1 (angulo) + lazo 2 (punto medio) + lazo 3 (carro)\n');
+fprintf('  CASCADA: lazo 1 (%s) + lazo 2 (punto medio) + lazo 3 (carro)\n', strjoin(ctrl_nombres(tipos), ' | '));
 fprintf('=================================================================\n');
-R = cell(numel(esc), 2);
+R = cell(numel(esc), numel(tipos));
+filas = {'Sobrepico [deg]','sobrepico','%10.2f'; 'Asentamiento 1 deg [s]','ts','%10.2f'; ...
+         'Error final [deg]','err_ss','%10.3f'; 'Desviacion maxima [deg]','desv','%10.2f'; ...
+         'PWM maximo [%]','pwm_max','%10.1f'; 'PWM final [%]','pwm_fin','%10.1f'; ...
+         'Distancia final [cm]','d_fin','%10.2f'};
 for k = 1:numel(esc)
-    R{k,1} = simular(p, esc(k), true);     % cascada completa
-    R{k,2} = simular(p, esc(k), false);    % solo lazo 1 (carro quieto en d_ini)
-    mc = metricas(R{k,1}, esc(k));  mf = metricas(R{k,2}, esc(k));
+    m = cell(1, numel(tipos));
+    for j = 1:numel(tipos)
+        p.tipo = tipos(j);
+        R{k,j} = simular(p, esc(k));
+        m{j} = metricas(R{k,j}, esc(k));
+    end
     fprintf('\n  %s\n', esc(k).nombre);
-    fprintf('  %-26s %10s %12s\n', 'Metrica', 'Cascada', 'Solo lazo 1');
-    fprintf('  %-26s %10.2f %12.2f\n', 'Sobrepico [deg]',          mc.sobrepico, mf.sobrepico);
-    fprintf('  %-26s %10.2f %12.2f\n', 'Asentamiento 1 deg [s]',   mc.ts,        mf.ts);
-    fprintf('  %-26s %10.3f %12.3f\n', 'Error final [deg]',        mc.err_ss,    mf.err_ss);
-    fprintf('  %-26s %10.2f %12.2f\n', 'Desviacion maxima [deg]',  mc.desv,      mf.desv);
-    fprintf('  %-26s %10.1f %12.1f\n', 'PWM maximo [%]',           mc.pwm_max,   mf.pwm_max);
-    fprintf('  %-26s %10.1f %12.1f\n', 'PWM final [%]',            mc.pwm_fin,   mf.pwm_fin);
-    fprintf('  %-26s %10.2f %12.2f\n', 'Distancia final [cm]',     mc.d_fin,     mf.d_fin);
+    fprintf('  %-26s', 'Metrica');
+    for j = 1:numel(tipos), fprintf('%18s', ctrl_cortos{tipos(j)}); end
+    fprintf('\n');
+    for f = 1:size(filas, 1)
+        fprintf('  %-26s', filas{f,1});
+        for j = 1:numel(tipos), fprintf(['%8s' filas{f,3}], '', m{j}.(filas{f,2})); end
+        fprintf('\n');
+    end
 end
 fprintf('=================================================================\n');
 
 %% --- 2. Graficas ---
 if ~graficar, return; end
-cC = '#0072BD';  cF = '#D9531F';
-fig = figure('Name','PID en cascada','Position',[40 40 1300 820],'Color','w');
-for k = 1:numel(esc)
-    oc = R{k,1};  of = R{k,2};  t = oc.t;
-    subplot(3, numel(esc), k); hold on; grid on; box on;
-    plot(t, oc.thr, '--k', 'LineWidth', 1.2, 'DisplayName', 'Referencia filtrada');
-    plot(t, of.th, 'Color', cF, 'LineWidth', 1.5, 'DisplayName', 'Solo lazo 1');
-    plot(t, oc.th, 'Color', cC, 'LineWidth', 1.5, 'DisplayName', 'Cascada');
-    ylabel('\theta [deg]'); title(esc(k).nombre, 'FontSize', 9); legend('Location','best');
+col = {'#0072BD', '#D9531F', '#2CA02C'};
+fig = figure('Name','Cascada: comparacion de controladores del lazo 1','Position',[30 40 1500 820],'Color','w');
+ne = numel(esc);
+for k = 1:ne
+    t = R{k,1}.t;
+    subplot(3, ne, k); hold on; grid on; box on;
+    plot(t, R{k,1}.thr, '--k', 'LineWidth', 1.1, 'DisplayName', 'Referencia filtrada');
+    for j = 1:numel(tipos)
+        plot(t, R{k,j}.th, 'Color', col{tipos(j)}, 'LineWidth', 1.4, 'DisplayName', ctrl_nombres{tipos(j)});
+    end
+    ylabel('\theta [deg]'); title(esc(k).nombre, 'FontSize', 9); legend('Location','best','FontSize',7);
 
-    subplot(3, numel(esc), numel(esc)+k); hold on; grid on; box on;
-    plot(t, of.u, 'Color', cF, 'LineWidth', 1.3, 'DisplayName', 'Solo lazo 1');
-    plot(t, oc.u, 'Color', cC, 'LineWidth', 1.3, 'DisplayName', 'Cascada');
+    subplot(3, ne, ne+k); hold on; grid on; box on;
+    for j = 1:numel(tipos)
+        plot(t, R{k,j}.u, 'Color', col{tipos(j)}, 'LineWidth', 1.2, 'DisplayName', ctrl_nombres{tipos(j)});
+    end
     yline(mr_u_hi, ':r', 'banda lazo 2', 'HandleVisibility', 'off');
     yline(mr_u_lo, ':r', 'HandleVisibility', 'off');
-    ylabel('u_{PWM} [%]'); ylim([0 100]); legend('Location','best');
+    ylabel('u_{PWM} [%]'); ylim([0 100]);
 
-    subplot(3, numel(esc), 2*numel(esc)+k); hold on; grid on; box on;
-    plot(t, oc.dref, ':', 'Color', cC, 'LineWidth', 1.2, 'DisplayName', 'd_{ref} (lazo 2)');
-    plot(t, oc.d, 'Color', cC, 'LineWidth', 1.5, 'DisplayName', 'd del carro (lazo 3)');
+    subplot(3, ne, 2*ne+k); hold on; grid on; box on;
+    for j = 1:numel(tipos)
+        plot(t, R{k,j}.d, 'Color', col{tipos(j)}, 'LineWidth', 1.4, 'DisplayName', ctrl_nombres{tipos(j)});
+    end
     yline(mr_d_min*100, ':k', 'limite lazo 2', 'HandleVisibility', 'off');
-    ylabel('d [cm]'); xlabel('t [s]'); legend('Location','best');
+    ylabel('d [cm]'); xlabel('t [s]');
 end
 out_dir = fullfile(fileparts(mfilename('fullpath')), 'outputs');
 if ~exist(out_dir, 'dir'), mkdir(out_dir); end
-saveas(fig, fullfile(out_dir, 'simulacion_pid_cascada.png'));
-fprintf('Grafica guardada en: outputs/simulacion_pid_cascada.png\n');
+saveas(fig, fullfile(out_dir, 'simulacion_cascada_controladores.png'));
+fprintf('Grafica guardada en: outputs/simulacion_cascada_controladores.png\n');
 
 %% =========================== Funciones locales ===========================
-function out = simular(p, e, con_carro)
+function out = simular(p, e)
     dt = 1e-3;  N = round(e.T/dt) + 1;  t = (0:N-1)'*dt;
     th = 0;  om = 0;  vf = 0;  x = 0;  v = 0;  thr = 0;
-    xi = 0;  zd = 0;  uf = (p.mr_lo + p.mr_hi)/2;  xm = 0;  ie = 0;  ie_lim = 30/p.car_Ki;
+    xi = 0;  zd = 0;  xl = 0;  xg = 0;  vh = 0;            % estados del lazo 1
+    uf = (p.mr_lo + p.mr_hi)/2;  xm = 0;  ie = 0;  ie_lim = 30/p.car_Ki;
     mr_lo_cm = (e.d_ini - p.d_max)*100;  mr_hi_cm = (e.d_ini - p.mr_d_min)*100;
     H = zeros(N, 6);
     for k = 1:N
@@ -104,13 +123,31 @@ function out = simular(p, e, con_carro)
         cmd = 0;  if tk >= 0.5, cmd = deg2rad(e.th1); end
         thr = thr + dt*min(max((cmd - thr)/p.tau_ref, -p.ref_rate), p.ref_rate);
 
-        % Lazo 1: PID de angulo (derivada filtrada sobre la medida, anti-windup por tracking)
+        % Lazo 1: control de angulo
         err   = thr - thm;
-        u_d   = -p.Kd*p.N*(thm - zd);               % Kd * N s/(s+N) aplicado a -theta_meas
-        u_raw = p.Kp*err + p.Ki*xi + u_d;
-        u     = min(max(u_raw, p.pwm_min), p.pwm_max);
-        xi    = xi + dt*(err + p.Kt/p.Ki*(u - u_raw));
-        zd    = zd + dt*p.N*(thm - zd);
+        w_hat = p.N*(thm - zd);                     % derivada filtrada N s/(s+N) de theta_meas
+        switch p.tipo
+            case 2   % adelanto-atraso + prealimentacion del PWM de equilibrio
+                y1    = p.ll_K*(err + (p.ll_zl - p.ll_pl)*xl);
+                u_ff  = p.m_g*p.g*p.l_c*sin(thr)/(p.k_m*(p.d0/d)^2);
+                u_raw = u_ff + y1 + (p.ll_zg - p.ll_pg)*xg;
+            case 3   % realimentacion de estados con accion integral
+                u_raw = p.ep_Ki*xi - p.ep_K1*thm - p.ep_K2*w_hat - p.ep_K3*vh;
+            otherwise   % PID: derivada sobre la medida
+                u_raw = p.Kp*err + p.Ki*xi - p.Kd*w_hat;
+        end
+        u = min(max(u_raw, p.pwm_min), p.pwm_max);
+        switch p.tipo
+            case 2
+                xl = xl + dt*(err - p.ll_pl*xl);
+                xg = min(max(xg + dt*(y1 - p.ll_pg*xg), -p.ll_xg_lim), p.ll_xg_lim);   % anti-windup
+            case 3
+                xi = xi + dt*(err + p.ep_Kt/p.ep_Ki*(u - u_raw));                         % back-calculation
+            otherwise
+                xi = xi + dt*(err + p.Kt/p.Ki*(u - u_raw));                               % back-calculation
+        end
+        zd = zd + dt*p.N*(thm - zd);
+        vh = vh + dt*(u - vh)/p.fan_tau;            % modelo del ventilador con el PWM aplicado
 
         % Lazo 2: PI de punto medio sobre la demanda filtrada (zona muerta [mr_lo, mr_hi])
         uf = uf + dt*(min(max(u_raw, p.mr_clip(1)), p.mr_clip(2)) - uf)/p.mr_tau;
@@ -119,7 +156,6 @@ function out = simular(p, e, con_carro)
         dd = min(max(dd, mr_lo_cm), mr_hi_cm);
         xm = min(max(xm + dt*em, mr_lo_cm/p.mr_Ki), mr_hi_cm/p.mr_Ki);   % integral limitada (anti-windup)
         d_ref = e.d_ini - dd/100;
-        if ~con_carro, d_ref = e.d_ini; end
 
         % Lazo 3: PID de posicion del carro (banda muerta, derivada sobre la velocidad)
         ea = d - d_ref;                              % > 0: hay que avanzar

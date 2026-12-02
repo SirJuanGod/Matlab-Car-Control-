@@ -1,5 +1,7 @@
-%% diseno_polos_ceros.m — Analisis lineal de los tres lazos de la cascada de PID.
-%   Lazo 1: PID de angulo sobre compuerta + ventilador (margenes en todo el rango theta, d)
+%% diseno_polos_ceros.m — Analisis lineal de los tres lazos de la cascada.
+%   Lazo 1: control de angulo (ctrl_tipo en init_parametros.m: PID, adelanto-atraso o realimentacion
+%           de estados) sobre compuerta + ventilador; margenes en todo el rango (theta, d) y
+%           comparacion de los tres controladores (ver tambien diseno_controladores.m)
 %   Lazo 3: PID de posicion del carro (polos y ceros del lazo cerrado)
 %   Lazo 2: PI de punto medio sobre [lazo 3 cerrado] -> PWM de equilibrio
 % Los lazos se analizan de adentro hacia afuera: cada lazo exterior ve al interior ya cerrado,
@@ -9,17 +11,27 @@ clear; clc; close all;
 run('init_parametros.m');
 s = tf('s');
 
-%% --- 1. Lazo 1: PID de angulo ---
-% Planta vista por el PID en (theta, d): ventilador + compuerta linealizada
+%% --- 1. Lazo 1: control de angulo ---
+% Planta vista por el lazo 1 en (theta, d): ventilador + compuerta linealizada. Para la
+% realimentacion de estados se usa su equivalente roto en la entrada de la planta (C_ep_eq).
 planta1 = @(th_deg, d) tf(k_m*(d0/d)^2/J_g, [1, b_c/J_g, m_g*g*l_c*cosd(th_deg)/J_g]) * G_fan;
-L1 = C_theta * planta1(theta_ref_deg, d_ini);
-T1 = feedback(L1, 1);
+L1 = C_lazo1 * planta1(theta_ref_deg, d_ini);
+T1 = minreal(C_ref1 * planta1(theta_ref_deg, d_ini) / (1 + L1));   % theta_ref -> theta
 mg1 = allmargin(L1);
 fprintf('=================================================================\n');
-fprintf('  LAZO 1: PID DE ANGULO  (theta = %g deg, d = %g cm)\n', theta_ref_deg, d_ini*100);
+fprintf('  LAZO 1: %s  (theta = %g deg, d = %g cm)\n', upper(ctrl_nombres{ctrl_tipo}), theta_ref_deg, d_ini*100);
 fprintf('=================================================================\n');
-fprintf('  * C(s) = %.2f + %.2f/s + %.2f s/(s/%.0f + 1)\n', pid_Kp, pid_Ki, pid_Kd, pid_N);
-fprintf('  * Ceros del PID: %s rad/s\n', mat2str(round(ceros_pid.', 2)));
+switch ctrl_tipo
+    case 1
+        fprintf('  * C(s) = %.2f + %.2f/s + %.2f s/(s/%.0f + 1)\n', pid_Kp, pid_Ki, pid_Kd, pid_N);
+    case 2
+        fprintf('  * C(s) = %.1f (s + %.3f)/(s + %.2f) * (s + %.3f)/(s + %.4f) + u_eq(theta_ref, d)\n', ...
+                ll_K, ll_zl, ll_pl, ll_zg, ll_pg);
+    case 3
+        fprintf('  * u = %.2f x_i - [%.3f %.3f %.3f] [theta; omega; v_fan], polos %s\n', ...
+                ep_Ki, ep_K1, ep_K2, ep_K3, mat2str(round(ep_polos, 2)));
+end
+fprintf('  * Ceros del controlador: %s rad/s\n', mat2str(round(zero(C_lazo1).', 2)));
 fprintf('  * PM = %.1f deg en %.2f rad/s | GM = %.1f dB | Ms = %.2f\n', min(mg1.PhaseMargin), ...
         mg1.PMFrequency(1), 20*log10(min(mg1.GainMargin)), norm(feedback(1, L1), inf));
 fprintf('  * Polos en lazo cerrado: %s\n', mat2str(round(pole(T1).', 2)));
@@ -34,12 +46,25 @@ fprintf('\n');
 for th_i = th_tab
     fprintf('  %6g  ', th_i);
     for d_j = d_tab
-        m = allmargin(C_theta * planta1(th_i, d_j));
+        m = allmargin(C_lazo1 * planta1(th_i, d_j));
         if m.Stable
             fprintf('   %5.1f/%5.1f', min(m.PhaseMargin), 20*log10(min(m.GainMargin)));
         else
             fprintf('   %11s', 'INESTABLE');
         end
+    end
+    fprintf('\n');
+end
+
+% Los tres controladores en el punto de diseno y en el peor caso del rango de trabajo
+fprintf('\n  Comparacion de los controladores del lazo 1 (PM [deg] / GM [dB] / Ms):\n');
+fprintf('  %-28s %22s %22s\n', '', sprintf('%g deg, %g cm', dis_theta_deg, dis_d*100), '60 deg, 7 cm');
+for j = 1:3
+    fprintf('  %-28s', ctrl_nombres{j});
+    for pto = [dis_theta_deg, dis_d; 60, 0.07]'
+        Lj = C_lazos{j} * planta1(pto(1), pto(2));
+        mj = allmargin(Lj);
+        fprintf('     %5.1f / %4.1f / %4.2f', min(mj.PhaseMargin), 20*log10(min(mj.GainMargin)), norm(feedback(1, Lj), inf));
     end
     fprintf('\n');
 end
@@ -76,14 +101,14 @@ fprintf('  * Peor caso (ventilador al 30 %%, k = %.1f %%/cm): PM = %.1f deg\n', 
 fprintf('=================================================================\n');
 
 %% --- 4. Graficas ---
-fig = figure('Name','Analisis de la cascada de PID','Position',[50 50 1250 850],'Color','w');
+fig = figure('Name','Analisis de la cascada','Position',[50 50 1250 850],'Color','w');
 
 subplot(2, 2, 1);
-rlocus(planta1(theta_ref_deg, d_ini) * tf([pid_Kd*pid_N + pid_Kp, pid_Kp*pid_N + pid_Ki, pid_Ki*pid_N], [1, pid_N, 0]) / pid_Kp);
+rlocus(L1);   % ganancia multiplicativa sobre el controlador de diseno (k = 1)
 hold on; grid on;
 p1 = pole(T1);  plot(real(p1), imag(p1), 'gp', 'MarkerSize', 12, 'MarkerFaceColor', 'g');
 xlim([-35, 5]); ylim([-20, 20]);
-title('Lazo 1: LGR variando la ganancia del PID (ceros fijos); pentagramas = diseno');
+title(sprintf('Lazo 1 (%s): LGR variando la ganancia; pentagramas = diseno', ctrl_nombres{ctrl_tipo}));
 
 subplot(2, 2, 2);
 margin(L1); grid on;

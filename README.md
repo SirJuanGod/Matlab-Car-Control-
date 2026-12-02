@@ -1,16 +1,16 @@
-# Documentación técnica: modelado, funciones de transferencia y control PID en cascada
+# Documentación técnica: modelado, funciones de transferencia y control en cascada (PID, adelanto-atraso y realimentación de estados)
 
 > Proyecto **Car_Control**: control del ángulo de una compuerta colgante mediante un ventilador montado sobre un carro móvil.
-> Todo lo que aquí se documenta está implementado en `init_parametros.m`, `pid_cascada.m`, `diseno_polos_ceros.m`, `modelo_miso_compuerta.slx` y el firmware de `code/C`. Los valores numéricos salen de esas simulaciones, no de estimaciones.
-> El control usa solo PID (requisito del curso): tres PID en cascada coordinan el ventilador y el carro.
+> Todo lo que aquí se documenta está implementado en `init_parametros.m`, `pid_cascada.m`, `diseno_controladores.m`, `diseno_polos_ceros.m`, `modelo_miso_compuerta.slx` y el firmware de `code/C`. Los valores numéricos salen de esas simulaciones, no de estimaciones.
+> Tres lazos en cascada coordinan el ventilador y el carro. El lazo de ángulo (lazo 1) se puede manejar con **tres controladores de un curso básico de control**, elegibles con `ctrl_tipo` (y en marcha desde las interfaces): **PID**, **compensador de adelanto-atraso** y **realimentación de estados por ubicación de polos**. Los lazos 2 (PI de punto medio) y 3 (PID del carro) son los mismos con cualquiera.
 
 ## Contenido
 
 1. [Descripción del sistema y convenciones](#1-descripción-del-sistema-y-convenciones)
 2. [Ecuaciones primitivas](#2-ecuaciones-primitivas)
 3. [Linealización y funciones de transferencia](#3-linealización-y-funciones-de-transferencia)
-4. [Por qué PID en cascada](#4-por-qué-pid-en-cascada)
-5. [Estrategia de control: tres PID en cascada](#5-estrategia-de-control-tres-pid-en-cascada)
+4. [Por qué control en cascada](#4-por-qué-control-en-cascada)
+5. [Estrategia de control: cascada con tres controladores para el lazo 1](#5-estrategia-de-control-cascada-con-tres-controladores-para-el-lazo-1)
 6. [Diagramas de bloques (Mermaid)](#6-diagramas-de-bloques-mermaid)
 7. [Verificación y reproducibilidad](#7-verificación-y-reproducibilidad)
 8. [Puesta en marcha de los ESP32](#8-puesta-en-marcha-de-los-esp32)
@@ -263,7 +263,7 @@ x = \begin{bmatrix}\delta\theta\\ \delta\omega\\ \delta v\\ \delta d\\ x_i\end{b
 u = \begin{bmatrix}\delta u_{PWM}\\ \delta d_{ref}\end{bmatrix}
 ```
 
-donde $x_i$ es la integral del error de ángulo: $\dot x_i = \delta\theta$. En la cascada de PID ese estado es el integrador del lazo 1 (§5.1); el modelo sirve para analizar la planta, no para calcular ganancias.
+donde $x_i$ es la integral del error de ángulo: $\dot x_i = \delta\theta$. En la cascada ese estado es el integrador del lazo 1 (§5.1). Este modelo de 5 estados sirve para analizar la planta; la realimentación de estados del lazo 1 (§5.1.3) usa solo el subsistema compuerta + ventilador con su integrador (4 estados).
 
 El lazo interno del carro se modela como un primer orden $\delta\dot d = (\delta d_{ref} - \delta d)/\tau_{car}$ con $\tau_{car} = 0.8\text{ s}$ (el lazo real responde con $`\tau_{63\%} \approx 0.94\text{ s}`$ y sobrepico de 0.2 %). Con $\delta d$ en **cm**:
 
@@ -394,11 +394,11 @@ G_{\theta d}(0) &= \frac{-10.55}{1.25 \cdot 60.27} = -0.140\ \text{rad/cm} = -8.
 
 ---
 
-## 4. Por qué PID en cascada
+## 4. Por qué control en cascada
 
 ### 4.1 Requisitos que debía cumplir el controlador
 
-1. **Usar solo PID.** Es un requisito del curso: no se permiten LQR, $H_\infty$, loop shaping ni otros métodos por encima del PID. Una versión anterior del proyecto usaba un LQR+I SIMO con *gain scheduling*; se reemplazó por completo.
+1. **Usar métodos de un curso básico de control.** El lazo de ángulo se puede manejar con PID, con un compensador de adelanto-atraso diseñado por Bode o con realimentación de estados por ubicación de polos (§5.1). No se usan LQR, $H_\infty$ ni otros métodos óptimos o robustos. Una versión anterior del proyecto usaba un LQR+I SIMO con *gain scheduling*; se reemplazó por completo.
 2. **Dos actuadores coordinados** (PWM y posición del carro) a partir de una sola medición.
 3. **Respuesta rápida y bien amortiguada**, pese a que la compuerta es oscilatoria ($\zeta \approx 0.32$) y el ventilador añade un retardo de $0.15\text{ s}$.
 4. **Respetar la saturación** del PWM ($`10\text{–}90\,\%`$) y los límites del carro ($5$–$25\text{ cm}$).
@@ -406,11 +406,11 @@ G_{\theta d}(0) &= \frac{-10.55}{1.25 \cdot 60.27} = -0.140\ \text{rad/cm} = -8.
 
 ### 4.2 Idea: separar los actuadores por velocidad
 
-Un PID es SISO: una entrada y una salida. Para dos actuadores se usan **tres PID en serie**:
+Los tres controladores del lazo 1 son SISO: una medida y una acción. Para dos actuadores se usan **tres lazos en serie**:
 
 | Lazo | Mide | Actúa sobre | Papel |
 |---|---|---|---|
-| 1. PID de ángulo | $\theta$ (potenciómetro) | PWM del ventilador | Actuador rápido: regula el ángulo |
+| 1. Control de ángulo (PID, adelanto-atraso o estados) | $\theta$ (potenciómetro) | PWM del ventilador | Actuador rápido: regula el ángulo |
 | 2. PI de punto medio | demanda de PWM del lazo 1 | $d_{ref}$ | Actuador lento: mantiene el ventilador lejos de la saturación |
 | 3. PID de posición | $\hat d$ (IMU + Kalman) | motores del carro | Lleva el carro a $d_{ref}$ |
 
@@ -421,10 +421,13 @@ El lazo 2 es la técnica clásica de *mid-ranging* (o *valve position control*) 
 ### 4.3 Cómo se sintonizó
 
 * **Lazo 3 (carro):** se conservó el PID que ya funcionaba en el hardware ($K_p = 130$, $K_i = 10$, $K_d = 5$; ver §2.4 y §3.4). En lazo cerrado se comporta como $\approx 1/(0.8s + 1)$.
-* **Lazo 1 (ángulo):** búsqueda sobre la simulación no lineal completa (compuerta con $\sin\theta$, ventilador, ADC, saturación). Se minimizaron sobrepico, asentamiento y error de los escalones a 20°, 35° y 60° y la desviación ante un pulso de torque, con dos restricciones: $PM \ge 45^\circ$ y $M_s \le 1.7$ en (35°, 10 cm), y estabilidad de 6 a 25 cm. Detalles en §5.1.
+* **Lazo 1 (ángulo), PID:** búsqueda sobre la simulación no lineal completa (compuerta con $\sin\theta$, ventilador, ADC, saturación). Se minimizaron sobrepico, asentamiento y error de los escalones a 20°, 35° y 60° y la desviación ante un pulso de torque, con dos restricciones: $PM \ge 45^\circ$ y $M_s \le 1.7$ en (35°, 10 cm), y estabilidad de 6 a 25 cm. Detalles en §5.1.1.
+* **Lazo 1, adelanto-atraso y realimentación de estados:** diseño clásico sobre la planta lineal en (35°, 10 cm), comprobado después en la simulación no lineal y en la prueba del firmware (100 Hz con retardo). Detalles en §5.1.2 y §5.1.3.
 * **Lazo 2 (punto medio):** se eligió la banda de PWM (15–65 %) y luego las ganancias. Debía responder en segundos y quedar muy por debajo del cruce del lazo 1, porque si el carro se mueve rápido perturba el ángulo ($-8^\circ$/cm a PWM constante). Se probaron consignas bajo el ángulo mínimo y pérdidas de fuerza del ventilador de 60 a 75 %.
 
 ### 4.4 Resultados (simulación no lineal, `pid_cascada.m`)
+
+Resultados con el **PID** en el lazo 1. La comparación con los otros dos controladores está en §5.1.4.
 
 | Escenario | Resultado |
 |---|---|
@@ -451,9 +454,21 @@ La sintonía anterior era más rápida a 35° (0.87 s frente a 1.3 s), pero solo
 
 ---
 
-## 5. Estrategia de control: tres PID en cascada
+## 5. Estrategia de control: cascada con tres controladores para el lazo 1
 
-### 5.1 Lazo 1: PID de ángulo
+### 5.1 Lazo 1: control de ángulo
+
+El lazo 1 recibe $\theta_{ref}$ (ya prefiltrada, §5.4) y $\theta_{meas}$ y entrega el PWM del ventilador $u_{PWM} = \mathrm{sat}_{[10,90]}(u_{raw})$. Se puede elegir entre tres leyes de control con `ctrl_tipo` en `init_parametros.m`, en `gui_simulacion` y en `gui_esp32`. Los tres entregan también la demanda sin saturar $u_{raw}$, que usa el lazo 2, así que la coordinación con el carro es idéntica:
+
+| `ctrl_tipo` | Controlador | Método de diseño | Acción integral |
+|---|---|---|---|
+| 1 | PID con derivada filtrada sobre la medida | Sintonía sobre la simulación no lineal | Sí |
+| 2 | Adelanto-atraso + prealimentación de gravedad | Bode: margen de fase en una frecuencia de cruce | No (tipo 0): el atraso reduce el error |
+| 3 | Realimentación de estados + integrador | Ubicación de polos (Ackermann) | Sí |
+
+En el ESP32 se puede cambiar de controlador en marcha. El estado integral del nuevo controlador se ajusta para que arranque con el último PWM aplicado, así que el cambio no produce salto (*bumpless*).
+
+#### 5.1.1 Tipo 1: PID
 
 ```math
 \begin{aligned}
@@ -484,6 +499,103 @@ u_{PWM} &= \mathrm{sat}_{[10,\,90]}\big(u_{raw}\big) \\[6pt]
   | 60° | $PM \approx 28^\circ$, $GM \approx 10$ dB | $PM = 62^\circ$, $GM = 16$ dB | $PM \ge 76^\circ$ |
 
   La ganancia aerodinámica crece como $(d_0/d)^2$: con el carro cerca, el mismo PID se vuelve más agresivo. Por eso el lazo 2 no acerca el carro a menos de 7 cm.
+
+#### 5.1.2 Tipo 2: compensador de adelanto-atraso
+
+```math
+\begin{aligned}
+u_{raw} &= u_{eq}(\theta_{ref}, \hat d) + C_{aa}(s)\,e \\[6pt]
+C_{aa}(s) &= K\,\underbrace{\frac{s + z_l}{s + p_l}}_{\text{adelanto}}\;\underbrace{\frac{s + z_g}{s + p_g}}_{\text{atraso}} \\[6pt]
+u_{eq}(\theta_{ref}, \hat d) &= \frac{m_g g \ell_c \sin\theta_{ref}}{k_m\,(d_0/\hat d)^2}
+\end{aligned}
+```
+
+El compensador trabaja sobre la planta linealizada (§3), que describe desviaciones alrededor del equilibrio. Por eso se le suma el PWM de equilibrio $u_{eq}$ del modelo (prealimentación de gravedad, con la distancia estimada $\hat d$). Así el compensador solo corrige las desviaciones. Diseño por Bode en (35°, 10 cm), con $G(s) = \dfrac{10}{(s+6.667)(s^2+5s+60.27)}$:
+
+1. **Frecuencia de cruce.** Por debajo de la resonancia de la compuerta ($\omega_n = 7.76$ rad/s) la planta casi no tiene atraso de fase, pero su pico resonante vuelve a cruzar 0 dB. Por eso el cruce se pone **por encima** de la resonancia: $\omega_c = 10$ rad/s, donde la planta tiene $-184.8^\circ$.
+2. **Fase del adelanto.** Para un margen de fase de $60^\circ$, sumando $5.7^\circ$ que resta el atraso: $\varphi = 60 - (180 - 184.8) + 5.7 = 70.5^\circ$. El margen pedido incluye unos $9^\circ$ para el muestreo a 100 Hz y el retardo de ESP-NOW.
+3. **Adelanto.** $\alpha = \dfrac{1-\sin\varphi}{1+\sin\varphi} = 0.0295$, con el máximo de fase centrado en $\omega_c$: $z_l = \omega_c\sqrt\alpha = 1.719$ rad/s y $p_l = \omega_c/\sqrt\alpha = 58.17$ rad/s.
+4. **Atraso.** Cero una década por debajo del cruce, $z_g = \omega_c/10 = 1$ rad/s, y polo $\beta = 100$ veces más abajo, $p_g = 0.01$ rad/s. Multiplica por 100 la ganancia en baja frecuencia sin tocar el cruce.
+5. **Ganancia.** $K$ tal que $|C_{aa}(j\omega_c)\,G(j\omega_c)| = 1$: $K = 444.3\ \%/\text{rad}$.
+
+| Parámetro | Valor | Variable |
+|---|---|---|
+| $\omega_c$ / margen de fase pedido | $10$ rad/s / $60^\circ$ | `ll_wc`, `ll_pm` |
+| Adelanto $z_l$ / $p_l$ | $1.719$ / $58.17$ rad/s | `ll_zl`, `ll_pl` (calculados) |
+| Atraso $z_g$ / $p_g$ | $1$ / $0.01$ rad/s ($\beta = 100$) | `ll_frac`, `ll_beta` |
+| $K$ | $444.3\ \%/\text{rad}$ | `ll_K` (calculado) |
+
+* **Anti-windup:** el estado del atraso se limita para que su aporte no pase del rango del PWM ($\pm 80\,\%$).
+* **Sin integrador puro (sistema tipo 0).** Si el modelo acierta, $u_{eq}$ da el PWM de sostenimiento y el error final es casi nulo. Si no acierta (por ejemplo, el ventilador pierde fuerza), queda un error $\Delta u / C_{aa}(0)$, que el atraso reduce pero no anula. Además, el polo del atraso en 0.01 rad/s deja una cola lenta de algunas décimas de grado. Es la diferencia clásica frente a un controlador con integrador (§5.1.4).
+* **En el ESP32:** los estados del adelanto y del atraso se integran de forma exacta ($p_l\,T_s = 0.58$ a 100 Hz: Euler desplazaría el polo).
+
+#### 5.1.3 Tipo 3: realimentación de estados por ubicación de polos
+
+Estados de la compuerta con el ventilador, más la integral del error para anular el error en régimen:
+
+```math
+\begin{aligned}
+x &= \begin{bmatrix}\theta & \omega & v_{fan}\end{bmatrix}^T,\qquad \dot x_i = \theta_{ref} - \theta \\[6pt]
+A &= \begin{bmatrix}0 & 1 & 0\\ -60.27 & -5 & 1.5\\ 0 & 0 & -6.667\end{bmatrix},\qquad
+B = \begin{bmatrix}0\\ 0\\ 6.667\end{bmatrix} \\[6pt]
+u_{raw} &= K_i\,x_i - k_1\,\theta - k_2\,\hat\omega - k_3\,\hat v_{fan}
+\end{aligned}
+```
+
+1. **Controlabilidad.** El sistema aumentado $(A_e, B_e)$, con $A_e = \begin{bmatrix}A & 0\\ -C & 0\end{bmatrix}$, tiene matriz de controlabilidad de rango 4.
+2. **Polos deseados.** Polos de lazo abierto: $-2.5 \pm 7.35j$ (compuerta, $\zeta = 0.32$), $-6.67$ (ventilador) y $0$ (integrador). Se mueven poco, para no pedir ganancias grandes:
+   * par de la compuerta: $\omega_n = 9$ rad/s y $\zeta = 0.6$ ($-5.4 \pm 7.2j$);
+   * integrador en $-3$;
+   * ventilador en $-8$.
+3. **Ackermann** (`acker`): $k_1 = 13.77\ \%/\text{rad}$, $k_2 = 7.95\ \%\text{·s/rad}$, $k_3 = 1.52$ y $K_i = 194.4\ \%/(\text{rad·s})$.
+4. **Estimación de los estados.** Solo se mide $\theta$:
+   * $\hat\omega$ sale de la misma derivada filtrada del PID, $\dfrac{Ns}{s+N}\theta_{meas}$ con $N = 30$ rad/s;
+   * $\hat v_{fan}$ sale del modelo del ventilador $\dfrac{1}{0.15s+1}$ excitado con el PWM aplicado (observador en lazo abierto: el ventilador no tiene sensor y su modelo es simple).
+5. **Anti-windup** por *back-calculation* sobre $x_i$, igual que el PID ($K_t = 10\text{ s}^{-1}$).
+
+| Parámetro | Valor | Variable |
+|---|---|---|
+| Par dominante | $\omega_n = 9$ rad/s, $\zeta = 0.6$ | `ep_wn`, `ep_zeta` |
+| Polo del integrador / del ventilador | $-3$ / $-8$ rad/s | `ep_p_i`, `ep_p_f` |
+| Ganancias | $k = [13.77,\ 7.95,\ 1.52]$, $K_i = 194.4$ | `ep_K1`, `ep_K2`, `ep_K3`, `ep_Ki` (calculadas) |
+
+Como la referencia entra solo por el integrador, la respuesta a un escalón de consigna no tiene ceros que provoquen sobrepico. Es la más robusta de las tres: mantiene $PM = 76^\circ$ con el carro a 7 cm y la compuerta a 60°.
+
+#### 5.1.4 Comparación de los tres controladores
+
+**Márgenes lineales** (lazo roto en la entrada de la planta; *con retardo* = muestreo a 100 Hz y un ciclo de ESP-NOW, $e^{-0.015s}$):
+
+| Controlador | 35°, 10 cm | 35°, 10 cm con retardo | 60°, 7 cm | 60°, 7 cm con retardo |
+|---|---|---|---|---|
+| PID | $PM = 81^\circ$, $GM = 16.4$ dB, $M_s = 1.43$ | $79^\circ$, $13.0$ dB, $1.51$ | $28^\circ$, $9.8$ dB, $2.62$ | $22^\circ$, $6.1$ dB, $3.40$ |
+| Adelanto-atraso | $60^\circ$, $17.7$ dB, $1.59$ | $52^\circ$, $11.5$ dB, $1.85$ | $31^\circ$, $11.6$ dB, $2.34$ | $20^\circ$, $5.6$ dB, $3.58$ |
+| Realimentación de estados | $84^\circ$, $21.2$ dB, $1.24$ | $82^\circ$, $16.5$ dB, $1.32$ | $76^\circ$, $15.2$ dB, $1.50$ | $68^\circ$, $10.6$ dB, $1.72$ |
+
+**Simulación no lineal de la cascada** (`pid_cascada.m`; sobrepico / asentamiento a $\pm1^\circ$):
+
+| Escenario | PID | Adelanto-atraso | Realimentación de estados |
+|---|---|---|---|
+| Escalón a 20°, carro a 10 cm | $0.16^\circ$ / 1.18 s | $0.00^\circ$ / 0.98 s | $0.12^\circ$ / 1.59 s |
+| Escalón a 35°, carro a 10 cm | $0.24^\circ$ / 1.29 s | $0.00^\circ$ / 0.93 s | $0.19^\circ$ / 1.77 s |
+| Escalón a 60°, carro a 10 cm | $2.06^\circ$ / 1.96 s | $0.70^\circ$ / 1.00 s | $1.50^\circ$ / 2.41 s |
+| Pulso de 1 mN·m durante 1 s, a 35° (desviación máxima) | $4.4^\circ$ | $3.4^\circ$ | $3.9^\circ$ |
+| El ventilador pierde el 70 % (desviación máxima / error final / $d$ final) | $7.3^\circ$ / $0.01^\circ$ / 7.3 cm | $16.1^\circ$ / $2.4^\circ$ / 8.7 cm | $8.2^\circ$ / $0.01^\circ$ / 7.2 cm |
+| Consigna de 8° (el carro se aleja hasta) | 13.9 cm | 15.3 cm | 14.0 cm |
+| Escalón a 60° con el carro a 7 cm (sobrepico) | $6.3^\circ$ | $0.0^\circ$ | $7.1^\circ$ |
+
+**En el ESP32** (`test_control.c`: 100 Hz, un ciclo de retardo, ADC; sobrepico / error a los 6 s):
+
+| Punto | PID | Adelanto-atraso | Realimentación de estados |
+|---|---|---|---|
+| 35°, 10 cm | $0.33^\circ$ / $0.01^\circ$ | $0.87^\circ$ / $0.39^\circ$ | $0.22^\circ$ / $0.00^\circ$ |
+| 20°, 15 cm | $0.03^\circ$ / $0.02^\circ$ | $0.35^\circ$ / $0.24^\circ$ | $0.00^\circ$ / $0.06^\circ$ |
+| 60°, 7 cm | $8.5^\circ$ / $0.02^\circ$ | $4.3^\circ$ / $0.12^\circ$ | $9.8^\circ$ / $0.03^\circ$ |
+
+**Lectura de la comparación:**
+* **El adelanto-atraso es el más rápido.** Cruza en 10 rad/s, frente a 2.4 rad/s del PID, y la prealimentación pone el PWM de equilibrio de inmediato. A cambio, no tiene integrador: ante un cambio que el modelo no conoce (pérdida de fuerza del ventilador) queda un error de unos grados que el atraso corrige muy despacio, y tiene la cola lenta del atraso.
+* **La realimentación de estados es la más robusta.** Es la que mejor mantiene los márgenes cuando el carro se acerca. Su respuesta a la consigna es algo más lenta (1.8 s a 35°).
+* **El PID queda en medio:** buen compromiso entre velocidad y error nulo, y sintonizado sobre la simulación no lineal.
+* Con los tres, el sobrepico a 60° y 7 cm en el ESP32 viene sobre todo de la saturación del PWM en la subida y del retardo. Ese punto no se alcanza con el ventilador sano (§4.4).
 
 ### 5.2 Lazo 2: PI de punto medio
 
@@ -521,7 +633,10 @@ La consigna pasa por un filtro de primer orden con $\tau_{ref} = 0.15\text{ s}$ 
 
 | Grupo | Parámetros (en `init_parametros.m`) |
 |---|---|
-| Lazo 1 | `pid_Kp` = 15, `pid_Ki` = 100, `pid_Kd` = 2.5, `pid_N` = 30, `pid_Kt` = 10 |
+| Lazo 1: selector | `ctrl_tipo` = 1 (PID), 2 (adelanto-atraso), 3 (realimentación de estados); punto de diseño `dis_theta_deg` = 35, `dis_d` = 0.10 |
+| Lazo 1: PID | `pid_Kp` = 15, `pid_Ki` = 100, `pid_Kd` = 2.5, `pid_N` = 30, `pid_Kt` = 10 |
+| Lazo 1: adelanto-atraso | `ll_wc` = 10, `ll_pm` = 60, `ll_frac` = 10, `ll_beta` = 100 (de ahí `ll_K`, `ll_zl`, `ll_pl`, `ll_zg`, `ll_pg`) |
+| Lazo 1: estados | `ep_wn` = 9, `ep_zeta` = 0.6, `ep_p_i` = −3, `ep_p_f` = −8, `ep_Kt` = 10 (de ahí `ep_K1`, `ep_K2`, `ep_K3`, `ep_Ki`) |
 | Lazo 2 | `mr_u_lo` = 15, `mr_u_hi` = 65, `mr_tau` = 0.5, `mr_Kp` = 0.04, `mr_Ki` = 0.05, `mr_d_min` = 0.07 |
 | Lazo 3 | `car_Kp` = 130, `car_Ki` = 10, `car_Kd` = 5, `car_deadband` = 0.005 |
 | Estimador del carro | Kalman con $Q_n=\mathrm{diag}(0.5,1)$, $R=10^{-3}$ |
@@ -538,9 +653,9 @@ La consigna pasa por un filtro de primer orden con $\tau_{ref} = 0.15\text{ s}$ 
 flowchart LR
     CMD["θ_cmd<br/>consigna"] --> PRE["Prefiltro<br/>1/(0.15 s + 1)"]
     PRE --> L1
-    subgraph CTRL["Cascada de PID (ESP32 del carro)"]
+    subgraph CTRL["Cascada (ESP32 del carro)"]
         direction TB
-        L1["Lazo 1: PID de ángulo<br/>Kp, Ki, Kd·Ns/(s+N)"]
+        L1["Lazo 1: control de ángulo<br/>PID · adelanto-atraso · estados"]
         L2["Lazo 2: PI de punto medio<br/>banda 15–65 %"]
         L3["Lazo 3: PID de posición<br/>banda muerta"]
         L1 -- "u_raw" --> L2
@@ -559,7 +674,7 @@ flowchart LR
     KAL -- "d̂ y v̂" --> L3
 ```
 
-### 6.2 Lazo 1 por dentro
+### 6.2 Lazo 1 por dentro (PID)
 
 ```mermaid
 flowchart LR
@@ -615,27 +730,31 @@ flowchart LR
 
 | Archivo | Función |
 |---|---|
-| `init_parametros.m` | Única fuente de parámetros: planta, sensores, Kalman y ganancias de los tres lazos |
-| `pid_cascada.m` | Simulación no lineal de la cascada frente al lazo 1 solo, en tres escenarios, con métricas y gráficas |
-| `diseno_polos_ceros.m` | Análisis lineal de los tres lazos: márgenes del lazo 1 en todo el rango $(\theta, d)$, polos del lazo 3, lazo 2 linealizado, LGR y Bode |
-| `crear_controlador_pid.m` | Reconstruye el subsistema del controlador de `modelo_miso_compuerta.slx` como `Controlador_PID` (lazos 1 y 2 con bloques básicos) |
+| `init_parametros.m` | Única fuente de parámetros: planta, sensores, Kalman, selector `ctrl_tipo` y el diseño de los tres controladores del lazo 1 y de los lazos 2 y 3 |
+| `diseno_controladores.m` | Diseño paso a paso de los tres controladores del lazo 1 (PID, adelanto-atraso por Bode, ubicación de polos por Ackermann) y su comparación lineal |
+| `pid_cascada.m` | Simulación no lineal de la cascada con los tres controladores del lazo 1, en cuatro escenarios, con métricas y gráficas |
+| `diseno_polos_ceros.m` | Análisis lineal de los tres lazos con el controlador elegido: márgenes del lazo 1 en todo el rango $(\theta, d)$ y comparación de los tres, polos del lazo 3, lazo 2 linealizado, LGR y Bode |
+| `crear_controlador_pid.m` | Reconstruye el subsistema del controlador de `modelo_miso_compuerta.slx` como `Controlador_PID`: los tres lazos 1 con bloques básicos, un selector con `ctrl_tipo` y el lazo 2 |
 | `modelo_miso_compuerta.slx` | Modelo no lineal: carro con IMU, ventilador, compuerta, sensor/ADC, lazo del carro y controlador |
 | `exportar_pid_c.m` | Genera `pid_params.h` (ganancias de los tres lazos) para el firmware del carro |
-| `gui_simulacion.m` | Interfaz gráfica para cambiar parámetros y simular el modelo |
+| `gui_simulacion.m` | Interfaz gráfica para elegir el controlador del lazo 1, cambiar parámetros y simular el modelo (barrer `ctrl_tipo` de 1 a 3 compara los tres) |
 | `gui_animacion.m` / `animar_sistema.m` | Cinemática animada del sistema (mp4, gif y PNG) |
-| `gui_esp32.m` | Interfaz en tiempo real con el hardware (estación base ESP32 por UART) |
+| `gui_esp32.m` | Interfaz en tiempo real con el hardware (estación base ESP32 por UART); permite cambiar el controlador del lazo 1 en marcha |
 | `polosandzero_car.m` | LGR del PID del carro variando $K_p$ |
 
 ```matlab
-run('init_parametros.m')          % parámetros y ganancias de los tres lazos
-pid_cascada                        % simulación no lineal de la cascada
-diseno_polos_ceros                 % márgenes, polos y LGR de cada lazo
-crear_controlador_pid              % (una vez) pone la cascada en modelo_miso_compuerta.slx
+run('init_parametros.m')          % parámetros y diseño de los controladores
+diseno_controladores               % diseño paso a paso: PID, adelanto-atraso y ubicación de polos
+pid_cascada                        % simulación no lineal: los tres controladores en la cascada
+diseno_polos_ceros                 % márgenes, polos y LGR de cada lazo (controlador de ctrl_tipo)
+crear_controlador_pid              % (una vez) pone la cascada con el selector en modelo_miso_compuerta.slx
 gui_simulacion                     % interfaz gráfica sobre modelo_miso_compuerta.slx
 ani.escenario = 'carro_lejos'; animar_sistema   % animación del sistema
 ```
 
-En el firmware, `code/C/test/test_control.c` prueba la misma ley de control en lazo cerrado contra la compuerta no lineal, a 100 Hz y con el retardo de ESP-NOW (ver `code/C/README.md`).
+Para usar otro controlador en Simulink, cambia `ctrl_tipo` antes de simular (o elígelo en `gui_simulacion`).
+
+En el firmware, `code/C/test/test_control.c` prueba los tres controladores en lazo cerrado contra la compuerta no lineal, a 100 Hz y con el retardo de ESP-NOW, y el cambio de controlador en marcha (ver `code/C/README.md`).
 
 ---
 
@@ -646,9 +765,13 @@ Hay dos placas ESP32 (ESP32-WROOM DevKit), cada una con su propio firmware en `c
 | Placa | Proyecto | Qué hace |
 |---|---|---|
 | **Estación base** | `code/C/esp32_base_potenciometro` | Lee el potenciómetro (ángulo) a 100 Hz y lo envía al carro por ESP-NOW; pasa la telemetría a MATLAB por USB |
-| **Carro** | `code/C/esp32_carro_control` | Ejecuta la **cascada de PID** (§5) a 100 Hz, estima la distancia con la IMU y mueve ventilador y motores |
+| **Carro** | `code/C/esp32_carro_control` | Ejecuta la **cascada** (§5) a 100 Hz con el controlador del lazo 1 elegido, estima la distancia con la IMU y mueve ventilador y motores |
 
-El control corre completo en el carro: MATLAB no calcula nada en tiempo real. La interfaz `gui_esp32` solo lee la telemetría y envía la consigna de ángulo y el encendido de los actuadores, y el sistema sigue funcionando aunque se cierre.
+El control corre completo en el carro: MATLAB no calcula nada en tiempo real. La interfaz `gui_esp32` solo lee la telemetría y envía la consigna de ángulo, el encendido de los actuadores y el controlador del lazo 1. El sistema sigue funcionando aunque se cierre.
+
+El carro arranca con el controlador `ctrl_tipo` que tenía `init_parametros.m` al exportar (`CTRL_TIPO_DEFECTO` en `pid_params.h`). Desde `gui_esp32` se cambia en marcha.
+
+> **Importante:** el paquete ESP-NOW base → carro tiene ahora un campo para el controlador. Hay que cargar el firmware nuevo en **las dos placas**: con versiones distintas, los paquetes no coinciden en tamaño y el carro los descarta (y apaga los actuadores por seguridad).
 
 Si cambias ganancias o parámetros en `init_parametros.m`, regenera `pid_params.h` y vuelve a cargar el carro:
 
@@ -808,7 +931,7 @@ Sal del monitor con `Ctrl + ]` antes de abrir MATLAB: el puerto COM no se puede 
 
 4. Elige el puerto de la base y pulsa **Conectar**.
 5. Comprueba que el panel diga **Carro: enlazado** y que lleguen tramas. Al conectar, la interfaz no envía nada: las casillas muestran el estado real del carro.
-6. Elige el ángulo de referencia y activa **Ventilador** y **Motores del carro**. El botón **PARADA** los apaga de inmediato.
+6. Elige el ángulo de referencia, el **Controlador** del lazo 1 (PID, adelanto-atraso o realimentación de estados) y activa **Ventilador** y **Motores del carro**. El botón **PARADA** los apaga de inmediato. El controlador se puede cambiar en cualquier momento: el carro lo hace sin salto en el PWM y la línea **Carro:** muestra cuál está usando.
 7. Cerrar la ventana **no detiene** el sistema: sigue con la última orden. Los datos quedan en la variable `datos_esp32`.
 
 Al encender, la base arranca con los actuadores apagados y espera la primera orden. Si el carro deja de recibir paquetes de la base durante más de 500 ms, apaga ventilador y motores por seguridad.
@@ -845,6 +968,7 @@ idf.py -p COM5 erase-flash
 3. **Error de $\hat d$.** La IMU sin medición de posición deja un offset constante en $\hat d$ del orden de 1–2 mm.
 4. **Lazo del carro.** El análisis lineal del lazo 2 usa el lazo 3 cerrado; la banda muerta de $\pm5\text{ mm}$ (10 mm en el firmware) y la zona muerta de los motores no están en el modelo lineal.
 5. **Aire a lo largo del ángulo.** El modelo no incluye la variación del torque con $\theta$ (área expuesta e incidencia del chorro).
-6. **Validación con hardware pendiente.** La cascada corre en el ESP32 del carro (Euler a 100 Hz, `pid_cascada.c`). Con un ciclo de retardo del ángulo (base → ESP-NOW → carro), la prueba `test_control.c` da un sobrepico de $0.33^\circ$ a $35^\circ$/10 cm y de $8.5^\circ$ en el peor caso de $60^\circ$/7 cm. Falta probarla con el carro, la IMU y el ventilador reales.
-7. **Robustez del lazo 1 con el carro cerca.** El mismo PID se usa en todo el rango; con el carro a 7 cm y la compuerta a 60° el margen de fase baja a $\approx 28^\circ$. Si en el hardware real hiciera falta más margen, se puede subir `mr_d_min` (el lazo 2 dejaría de acercar tanto el carro) o bajar `pid_Kp`.
+6. **Validación con hardware pendiente.** La cascada corre en el ESP32 del carro (100 Hz, `pid_cascada.c`), con los tres controladores del lazo 1. Con un ciclo de retardo del ángulo (base → ESP-NOW → carro), la prueba `test_control.c` da un sobrepico de $0.33^\circ$ a $35^\circ$/10 cm y de $8.5^\circ$ en el peor caso de $60^\circ$/7 cm. Falta probarla con el carro, la IMU y el ventilador reales.
+7. **Adelanto-atraso sin integrador.** Es tipo 0: si el ventilador real se aparta del modelo ($k_m$), queda un error en régimen de algunas décimas de grado (o unos grados con una pérdida grande de fuerza) que el atraso corrige despacio. Calibrar $k_m$ mejora directamente su prealimentación.
+8. **Robustez del lazo 1 con el carro cerca.** El mismo PID se usa en todo el rango; con el carro a 7 cm y la compuerta a 60° el margen de fase baja a $\approx 28^\circ$. Si en el hardware real hiciera falta más margen, se puede subir `mr_d_min` (el lazo 2 dejaría de acercar tanto el carro), bajar `pid_Kp` o usar la realimentación de estados, que en ese punto conserva $PM \approx 68^\circ$ con el retardo del ESP32 (§5.1.4).
 

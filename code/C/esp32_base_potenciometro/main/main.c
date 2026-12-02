@@ -34,6 +34,7 @@ static void base_hub_task(void *pvParameters) {
         .theta_ref_deg = 35.0f, // Consigna nominal segun init_parametros.m
         .enable_motors = 0,     // Arranca apagado: espera la orden de la interfaz
         .enable_fan = 0,
+        .ctrl_tipo = 0,         // 0: el carro sigue con su controlador hasta que la interfaz elija otro
         .checksum = 0
     };
 
@@ -51,6 +52,7 @@ static void base_hub_task(void *pvParameters) {
             cmd_to_car.theta_ref_deg = new_cmd.theta_ref_deg;
             cmd_to_car.enable_motors = new_cmd.enable_motors;
             cmd_to_car.enable_fan = new_cmd.enable_fan;
+            cmd_to_car.ctrl_tipo = new_cmd.ctrl_tipo;
         }
 
         // 3. Verificar si llego telemetria nueva del Carro por ESP-NOW

@@ -22,6 +22,14 @@ void car_controller_init(float theta_meas_deg) {
     pid_cascada_reset(theta_meas_deg * DEG2RAD);
 }
 
+void car_controller_set_tipo(uint8_t tipo) {
+    pid_cascada_set_tipo((ctrl_tipo_t)tipo);   // valida el rango; sin salto en el PWM
+}
+
+uint8_t car_controller_get_tipo(void) {
+    return (uint8_t)pid_cascada_get_tipo();
+}
+
 controller_output_t car_controller_step(float d_est_cm,
                                         float v_est_ms,
                                         float theta_meas_deg,
@@ -32,12 +40,13 @@ controller_output_t car_controller_step(float d_est_cm,
 {
     controller_output_t out;
 
-    // 1. Lazos 1 y 2: PID de angulo -> PWM del ventilador; PI de punto medio -> consigna de distancia
+    // 1. Lazos 1 y 2: control de angulo (PID, adelanto-atraso o estados) -> PWM del ventilador;
+    //    PI de punto medio -> consigna de distancia
     float d_ref_m = d_est_cm / 100.0f; // ventilador apagado: el carro se queda donde esta
     out.u_fan_percent = 0.0f;
     if (fan_on) {
         pid_cascada_out_t pc = pid_cascada_step(theta_ref_deg * DEG2RAD, theta_meas_deg * DEG2RAD,
-                                                motors_on, dt_s);
+                                                d_est_cm / 100.0f, motors_on, dt_s);
         out.u_fan_percent = pc.u_pwm;
         d_ref_m = pc.d_ref_m;
     } else {

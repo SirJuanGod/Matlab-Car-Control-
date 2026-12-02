@@ -1,7 +1,9 @@
 function fig = gui_esp32()
 %GUI_ESP32 Interfaz en tiempo real con el hardware (Estacion Base ESP32 por UART).
-% El control (cascada de PID) corre en el ESP32 del carro; esta interfaz solo lee la telemetria $TEL
-% y envia la consigna $CMD (angulo, motores y ventilador; protocolo: code/C/README.md, 2.1).
+% El control (cascada) corre en el ESP32 del carro; esta interfaz solo lee la telemetria $TEL y envia
+% la consigna $CMD (angulo, motores, ventilador y controlador del lazo 1: PID, adelanto-atraso o
+% realimentacion de estados; protocolo: code/C/README.md, 2.1). El cambio de controlador es en marcha
+% y sin salto en el PWM.
 % Muestra en vivo theta, la senal PWM enviada al ventilador (grafica + indicador numerico
 % con min/max y saturacion), la distancia estimada por la IMU con la d_ref que fija el lazo 2,
 % y el esfuerzo del carro. No envia nada hasta que el usuario cambia algo, y cerrarla no
@@ -31,8 +33,8 @@ gl.ColumnWidth = {300,'1x'};
 
 % ---- Panel de conexion y consignas ----
 pl = uipanel(gl,'Title','Conexion y consignas');
-pg = uigridlayout(pl,[14 2]);
-pg.RowHeight = repmat({26},1,14);
+pg = uigridlayout(pl,[15 2]);
+pg.RowHeight = repmat({26},1,15);
 pg.ColumnWidth = {'1.4x','1x'};
 
 uilabel(pg,'Text','Puerto');
@@ -44,6 +46,9 @@ btnCon.Layout.Column = [1 2];
 
 uilabel(pg,'Text','Angulo ref. [deg]');
 efTh = uieditfield(pg,'numeric','Value',p.theta_ref_deg,'Limits',[0 90],'ValueChangedFcn',@(~,~) onConsigna());
+CTRL_ITEMS = {'PID','Adelanto-atraso','Realim. estados'};
+uilabel(pg,'Text','Controlador');
+ddCtrl = uidropdown(pg,'Items',CTRL_ITEMS,'Value',CTRL_ITEMS{p.ctrl_tipo},'ValueChangedFcn',@(~,~) onConsigna());
 chkMot = uicheckbox(pg,'Text','Motores del carro','Value',false,'ValueChangedFcn',@(~,~) onConsigna());
 chkMot.Layout.Column = [1 2];
 chkFan = uicheckbox(pg,'Text','Ventilador','Value',false,'ValueChangedFcn',@(~,~) onConsigna());
@@ -66,7 +71,7 @@ lblCar = uilabel(pg,'Text','Carro: --','WordWrap','on');
 lblCar.Layout.Column = [1 2];
 lblEE = uilabel(pg,'Text','Error estacionario: --','FontWeight','bold','WordWrap','on');
 lblEE.Layout.Column = [1 2];
-pg.RowHeight{14} = 40; % el texto ocupa dos lineas
+pg.RowHeight{15} = 40; % el texto ocupa dos lineas
 
 % ---- Graficas ----
 ag = uigridlayout(gl,[2 2]);
@@ -141,7 +146,8 @@ fig.UserData.lineaCmd = @lineaCmd;
     end
 
     function s = lineaCmd()
-        s = sprintf("$CMD,%.2f,%d,%d", efTh.Value, chkMot.Value, chkFan.Value);
+        s = sprintf("$CMD,%.2f,%d,%d,%d", efTh.Value, chkMot.Value, chkFan.Value, ...
+                    find(strcmp(CTRL_ITEMS, ddCtrl.Value)));
     end
 
     function vigilar()
@@ -189,11 +195,15 @@ fig.UserData.lineaCmd = @lineaCmd;
             lblCar.Text = 'Carro: sin enlace ESP-NOW.'; lblCar.FontColor = [0.8 0.1 0.1];
         else
             onoff = {'apagado','encendido'};
-            lblCar.Text = sprintf('Carro: enlazado. Ventilador %s, motores %s.', ...
-                onoff{bitand(v(8),1) + 1}, onoff{(bitand(v(8),2) > 0) + 1});
+            tipo = bitand(bitshift(v(8), -2), 3); % bits 2-3: controlador del lazo 1 (0 = firmware antiguo)
+            txt_ctrl = '';
+            if tipo >= 1, txt_ctrl = sprintf(' Control: %s.', CTRL_ITEMS{tipo}); end
+            lblCar.Text = sprintf('Carro: enlazado. Ventilador %s, motores %s.%s', ...
+                onoff{bitand(v(8),1) + 1}, onoff{(bitand(v(8),2) > 0) + 1}, txt_ctrl);
             lblCar.FontColor = [0 0.5 0];
             if ~usuario_actuo % mostrar lo que el carro esta haciendo de verdad
                 chkFan.Value = bitand(v(8),1) > 0; chkMot.Value = bitand(v(8),2) > 0;
+                if tipo >= 1, ddCtrl.Value = CTRL_ITEMS{tipo}; end
             end
         end
         % Error estacionario: promedio de la ultima ventana, solo cuando la consigna lleva T_ASIENTO quieta
@@ -226,7 +236,7 @@ function p = cargar_parametros(folder) %#ok<INUSD> usado dentro de evalc
 % Funcion local sin anidadas: run() puede crear variables aqui (no en gui_esp32)
 evalc('run(fullfile(folder,''init_parametros.m''))');
 p = struct('theta_ref_deg',theta_ref_deg,'d_min',d_min,'d_max',d_max, ...
-           'pwm_min',pwm_min,'pwm_max',pwm_max);
+           'pwm_min',pwm_min,'pwm_max',pwm_max,'ctrl_tipo',ctrl_tipo);
 end
 
 function p = puertos()
