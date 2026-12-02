@@ -80,13 +80,23 @@ fan_dur       = 12.0;    % [s] duracion de la rampa de degradacion
 gov_deg       = 90.0;    % [deg] gobernador de referencia: theta_ref <= theta_medida + gov_deg
                          %       (levanta la compuerta suave desde el suelo; 90 = desactivado)
 
-%% Control por PID en cascada (ver pid_cascada.m y diseno_polos_ceros.m)
-% Tres PID en serie, del mas rapido al mas lento:
-%   Lazo 1  PID de angulo:      theta_ref - theta_meas  ->  u_PWM del ventilador
+%% Control en cascada (ver pid_cascada.m, diseno_polos_ceros.m y diseno_controladores.m)
+% Tres lazos en serie, del mas rapido al mas lento:
+%   Lazo 1  Control de angulo:  theta_ref - theta_meas  ->  u_PWM del ventilador (3 controladores)
 %   Lazo 2  PI de punto medio:  u_PWM (demanda del lazo 1)  ->  d_ref del carro
 %   Lazo 3  PID de posicion:    d_ref - d_est  ->  u_car de los motores (seccion "Carro Movil")
 
-% Lazo 1: PID de angulo. Paralelo, derivada sobre la medida con filtro N y anti-windup por
+% Controlador del lazo 1 (los lazos 2 y 3 son los mismos con cualquiera):
+%   1 = PID
+%   2 = Compensador de adelanto-atraso (diseno por Bode) + prealimentacion de gravedad
+%   3 = Realimentacion de estados por ubicacion de polos (Ackermann) con accion integral
+ctrl_tipo = 1;
+
+% Punto de diseno de los controladores 2 y 3 (el PID se sintonizo en el mismo punto)
+dis_theta_deg = 35;      % [deg]
+dis_d         = 0.10;    % [m]
+
+% Lazo 1, tipo 1: PID de angulo. Paralelo, derivada sobre la medida con filtro N y anti-windup por
 % back-calculation (tracking). Sintonizado sobre la simulacion no lineal (pid_cascada.m):
 % sobrepico <= 2 deg de 20 a 60 deg; PM 81 deg y Ms 1.43 en (35 deg, 10 cm); PM >= 28 deg y
 % GM >= 10 dB en el peor caso del rango de trabajo (60 deg, 7 cm).
@@ -95,6 +105,31 @@ pid_Ki = 100.0;          % [%/(rad*s)]
 pid_Kd = 2.5;            % [%*s/rad]
 pid_N  = 30.0;           % [rad/s] polo del filtro de la derivada (limita el ruido del ADC)
 pid_Kt = 10.0;           % [1/s]   ganancia de tracking del anti-windup (back-calculation)
+
+% Lazo 1, tipo 2: adelanto-atraso C(s) = K (s+zl)/(s+pl) * (s+zg)/(s+pg), disenado por Bode sobre la
+% planta linealizada en (dis_theta_deg, dis_d). Las especificaciones fijan el compensador (calculado
+% abajo, en "Magnitudes derivadas"):
+%   adelanto: aporta la fase que falta para tener ll_pm de margen en ll_wc (cruce por encima de la
+%             resonancia de la compuerta, 7.8 rad/s); K da |C G| = 1 en ll_wc
+%   atraso:   cero una decada por debajo del cruce (ll_wc/ll_frac) y polo ll_beta veces mas abajo:
+%             multiplica por ll_beta la ganancia en baja frecuencia (error en regimen) sin tocar el cruce
+% El compensador no tiene integrador puro (tipo 0): el PWM de equilibrio lo pone la prealimentacion
+% u_eq = m_g g l_c sin(theta_ref) / (k_m (d0/d)^2) y el atraso corrige el error de modelo.
+ll_wc   = 10;            % [rad/s] frecuencia de cruce deseada
+ll_pm   = 60;            % [deg]   margen de fase deseado (incluye ~9 deg para el retardo del ESP32)
+ll_frac = 10;            % [-]     cero del atraso en ll_wc/ll_frac
+ll_beta = 100;           % [-]     relacion cero/polo del atraso
+
+% Lazo 1, tipo 3: realimentacion de estados x = [theta; omega; v_fan] con accion integral
+% x_i' = theta_ref - theta. Ley: u = ep_Ki*x_i - ep_K1*theta - ep_K2*omega - ep_K3*v_fan, con las
+% ganancias de acker() para estos polos de lazo cerrado (modelo de 4 estados en el punto de diseno).
+% omega se estima con la derivada filtrada del PID (pid_N) y v_fan con el modelo del ventilador
+% 1/(fan_tau s + 1) excitado con el PWM aplicado.
+ep_wn   = 9;             % [rad/s] par dominante: frecuencia natural (lazo abierto: 7.76 rad/s)
+ep_zeta = 0.6;           % [-]     par dominante: amortiguamiento (lazo abierto: 0.32)
+ep_p_i  = -3;            % [rad/s] polo del integrador
+ep_p_f  = -8;            % [rad/s] polo del ventilador (lazo abierto: -6.67)
+ep_Kt   = 10.0;          % [1/s]   ganancia de tracking del anti-windup (back-calculation)
 
 % Lazo 2: PI de punto medio (mid-ranging). Mantiene la demanda de PWM dentro de
 % [mr_u_lo, mr_u_hi]: si el ventilador no alcanza acerca el carro, si sobra lo aleja.
@@ -171,8 +206,51 @@ D_p = 0;
 % Funciones de transferencia lineales en (theta_ref, d_ini): usadas por diseno_polos_ceros.m
 G_fan   = tf(1, [fan_tau, 1]);                                  % u_PWM -> v_fan
 G_comp  = tf(k_m*(d0/d_ini)^2/J_g, [1, -a22, -a21]);            % v_fan -> theta [rad/%]
-C_theta = pid(pid_Kp, pid_Ki, pid_Kd, 1/pid_N);                 % lazo 1 (Tf = 1/N)
+C_theta = pid(pid_Kp, pid_Ki, pid_Kd, 1/pid_N);                 % lazo 1, tipo 1 (Tf = 1/N)
 C_mr    = pid(mr_Kp, mr_Ki);                                    % lazo 2 [cm/%]
+
+% Planta del lazo 1 en el punto de diseno: u_PWM -> theta [rad/%]
+G_dis = tf(k_m*(d0/dis_d)^2/J_g, [1, b_c/J_g, m_g*g*l_c*cosd(dis_theta_deg)/J_g]) * G_fan;
+
+% Lazo 1, tipo 2: adelanto-atraso por Bode
+fase_G  = rad2deg(angle(evalfr(G_dis, 1j*ll_wc)));             % fase de la planta en el cruce [deg]
+if fase_G > 0, fase_G = fase_G - 360; end
+ll_phi  = ll_pm - (180 + fase_G) + atand(1/ll_frac);            % fase del adelanto (+ lo que resta el atraso)
+assert(ll_phi > 0 && ll_phi < 85, 'Adelanto-atraso: hacen falta %.1f deg de adelanto (rango 0-85)', ll_phi);
+ll_alpha = (1 - sind(ll_phi))/(1 + sind(ll_phi));               % zl/pl
+ll_zl   = ll_wc*sqrt(ll_alpha);                                 % el adelanto centra su fase en ll_wc
+ll_pl   = ll_wc/sqrt(ll_alpha);
+ll_zg   = ll_wc/ll_frac;
+ll_pg   = ll_zg/ll_beta;
+C_lead  = tf([1, ll_zl], [1, ll_pl]);
+C_lag   = tf([1, ll_zg], [1, ll_pg]);
+ll_K    = 1/abs(evalfr(C_lead*C_lag*G_dis, 1j*ll_wc));          % |C G| = 1 en ll_wc
+C_ll    = ll_K*C_lead*C_lag;
+ll_xg_lim = (pwm_max - pwm_min)/(ll_zg - ll_pg);                % anti-windup: aporte del atraso <= rango del PWM
+
+% Lazo 1, tipo 3: realimentacion de estados por ubicacion de polos
+A_ep = [0, 1, 0; -m_g*g*l_c*cosd(dis_theta_deg)/J_g, -b_c/J_g, k_m*(d0/dis_d)^2/J_g; 0, 0, -1/fan_tau];
+B_ep = [0; 0; 1/fan_tau];
+C_ep = [1, 0, 0];
+A_ei = [A_ep, zeros(3,1); -C_ep, 0];                             % aumentado con x_i' = theta_ref - theta
+B_ei = [B_ep; 0];
+ep_polos = [ep_wn*(-ep_zeta + 1j*sqrt(1 - ep_zeta^2)), ep_wn*(-ep_zeta - 1j*sqrt(1 - ep_zeta^2)), ep_p_i, ep_p_f];
+K_ep  = acker(A_ei, B_ei, ep_polos);                            % u = -K_ep*[x; x_i]
+ep_K1 = K_ep(1);  ep_K2 = K_ep(2);  ep_K3 = K_ep(3);  ep_Ki = -K_ep(4);
+% Equivalente en lazo abierto, roto en la entrada de la planta (con los estimadores de omega y v_fan):
+%   u = [ep_Ki/s + ep_K1 + ep_K2 N s/(s+N)] (theta_ref - theta) - ep_K3 u/(fan_tau s + 1)
+C_ep_eq = minreal((tf(ep_Ki, [1 0]) + ep_K1 + tf([ep_K2*pid_N, 0], [1, pid_N])) / (1 + ep_K3*G_fan));
+
+% Controlador del lazo 1 elegido, como funcion de transferencia para el analisis lineal
+C_lazos  = {C_theta, C_ll, C_ep_eq};
+ctrl_nombres = {'PID', 'Adelanto-atraso', 'Realimentacion de estados'};
+ctrl_cortos  = {'PID', 'Adel.-atraso', 'Estados'};
+assert(any(ctrl_tipo == 1:3), 'ctrl_tipo debe ser 1 (PID), 2 (adelanto-atraso) o 3 (estados)');
+C_lazo1  = C_lazos{ctrl_tipo};
+% Camino de la referencia (theta_ref -> u): el PID deriva solo la medida y la realimentacion de
+% estados solo integra el error, asi que theta/theta_ref = C_ref G / (1 + C_lazo1 G)
+C_refs   = {pid(pid_Kp, pid_Ki), C_ll, minreal(tf(ep_Ki, [1 0]) / (1 + ep_K3*G_fan))};
+C_ref1   = C_refs{ctrl_tipo};
 ceros_pid = roots([pid_Kd, pid_Kp, pid_Ki]);
 mr_lim  = [d_ini - d_max, d_ini - mr_d_min]*100;                % [cm] salida del lazo 2 (acercamiento)
 u_eq0   = min(max(m_g*g*l_c*sin(theta0)/(k_m*(d0/d_ini)^2), 0), pwm_max); % [%] estado inicial del ventilador
@@ -185,8 +263,13 @@ fprintf('  * Polos de la planta:        %s rad/s\n', mat2str(round(polos_ol.', 3
 fprintf('  * Sensor potenciometro:      0V=0 deg | %.3fV=45 deg | %.2fV=90 deg (K_pot = %.5f V/deg)\n', V_pot_mid, V_pot_max, K_pot_deg);
 fprintf('  * ADC:                       %d bits (%d cuentas), %.4f deg/LSB\n', adc_bits, adc_counts, adc_res_deg);
 fprintf('  * PWM de equilibrio nominal: %.2f %%\n', u_eq_ref);
-fprintf('  * Lazo 1 PID angulo:         Kp=%.2f, Ki=%.2f, Kd=%.2f, N=%.0f (ceros en s=%s)\n', ...
+fprintf('  * Lazo 1 en uso:             %d = %s\n', ctrl_tipo, ctrl_nombres{ctrl_tipo});
+fprintf('    1 PID:                     Kp=%.2f, Ki=%.2f, Kd=%.2f, N=%.0f (ceros en s=%s)\n', ...
     pid_Kp, pid_Ki, pid_Kd, pid_N, mat2str(round(ceros_pid.', 2)));
+fprintf('    2 Adelanto-atraso:         K=%.1f, adelanto (s+%.3f)/(s+%.2f), atraso (s+%.3f)/(s+%.4f)\n', ...
+    ll_K, ll_zl, ll_pl, ll_zg, ll_pg);
+fprintf('    3 Realim. de estados:      K=[%.3f %.3f %.3f], Ki=%.2f (polos %s)\n', ...
+    ep_K1, ep_K2, ep_K3, ep_Ki, mat2str(round(ep_polos, 2)));
 fprintf('  * Lazo 2 PI punto medio:     Kp=%.3f cm/%%, Ki=%.3f cm/(%%s), banda [%g, %g] %%\n', mr_Kp, mr_Ki, mr_u_lo, mr_u_hi);
 fprintf('  * Lazo 3 PID carro:          Kp=%.2f, Ki=%.2f, Kd=%.2f (ceros en s=%.2f, s=%.2f)\n', ...
     car_Kp, car_Ki, car_Kd, ceros_car(1), ceros_car(2));

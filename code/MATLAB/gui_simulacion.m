@@ -28,6 +28,12 @@ P = {'theta_ref_deg','Angulo ref. [deg]',35; ...
      'pid_Kp','Lazo 1 PID: Kp [%/rad]',15; ...
      'pid_Ki','Lazo 1 PID: Ki [%/(rad s)]',100; ...
      'pid_Kd','Lazo 1 PID: Kd [% s/rad]',2.5; ...
+     'll_wc','Lazo 1 adel.-atraso: cruce [rad/s]',10; ...
+     'll_pm','Lazo 1 adel.-atraso: margen de fase [deg]',60; ...
+     'll_beta','Lazo 1 adel.-atraso: beta del atraso',100; ...
+     'ep_wn','Lazo 1 estados: wn del par [rad/s]',9; ...
+     'ep_zeta','Lazo 1 estados: zeta del par',0.6; ...
+     'ep_p_i','Lazo 1 estados: polo integral [rad/s]',-3; ...
      'mr_u_hi','Lazo 2: acercar carro si PWM > [%]',65; ...
      'mr_u_lo','Lazo 2: alejar carro si PWM < [%]',15; ...
      'mr_Ki','Lazo 2: Ki [cm/(% s)]',0.05; ...
@@ -41,10 +47,14 @@ gl.ColumnWidth = {340,'1x'};
 
 % ---- Panel de parametros ----
 pl = uipanel(gl,'Title','Parametros y variaciones');
-pg = uigridlayout(pl,[nP+13 2]); % Aumentado para el nuevo checkbox Auto-Simular
-pg.RowHeight   = repmat({24},1,nP+13);
+pg = uigridlayout(pl,[nP+14 2]); % parametros + controlador + casillas + barrido + botones
+pg.RowHeight   = repmat({24},1,nP+14);
 pg.ColumnWidth = {'1.6x','1x'};
 pg.Scrollable  = 'on';
+
+ctrlItems = {'1: PID','2: Adelanto-atraso','3: Realimentacion de estados'};
+uilabel(pg,'Text','Controlador del lazo 1','FontWeight','bold');
+ddCtrl = uidropdown(pg,'Items',ctrlItems,'Value',ctrlItems{1}, 'ValueChangedFcn', @(~,~) autoSimular());
 
 ef = struct();
 for i = 1:nP
@@ -69,7 +79,7 @@ chkAuto = uicheckbox(pg,'Text','Auto-Simular al cambiar parametros','Value',true
 chkAuto.Layout.Column = [1 2];
 
 uilabel(pg,'Text','Barrer parametro');
-ddP = uidropdown(pg,'Items',P(:,1)','Value','gov_deg');
+ddP = uidropdown(pg,'Items',[P(:,1)', {'ctrl_tipo'}],'Value','gov_deg');
 
 uilabel(pg,'Text','Desde');
 efA = uieditfield(pg,'numeric','Value',10);
@@ -111,6 +121,7 @@ nCurvas = 0;
     function ov = leerCampos()
         ov = struct();
         for ii = 1:nP, ov.(P{ii,1}) = ef.(P{ii,1}).Value; end
+        ov.ctrl_tipo = find(strcmp(ctrlItems, ddCtrl.Value));
         ov.usar_imu = double(chkIMU.Value);
         ov.usar_degradacion_fan = double(chkDeg.Value);
     end

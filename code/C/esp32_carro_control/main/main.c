@@ -62,6 +62,7 @@ static void car_control_task(void *pvParameters) {
         .theta_ref_deg = 35.0f,
         .enable_motors = 0,     // Inicia seguro (deshabilitado)
         .enable_fan = 0,        // Inicia seguro (deshabilitado)
+        .ctrl_tipo = 0,         // sin cambio: arranca con CTRL_TIPO_DEFECTO (pid_params.h)
         .checksum = 0
     };
 
@@ -109,7 +110,9 @@ static void car_control_task(void *pvParameters) {
         motors_were_on = motors_on;
         bool fan_on = (active_cmd.enable_fan != 0);
 
-        // 4. Control: cascada de PID (angulo -> PWM, punto medio -> d_ref, posicion -> motores)
+        // 4. Control: cascada (angulo -> PWM con el controlador elegido, punto medio -> d_ref,
+        //    posicion -> motores). El cambio de controlador no produce salto en el PWM.
+        if (active_cmd.ctrl_tipo != 0) car_controller_set_tipo(active_cmd.ctrl_tipo); // 0: la interfaz no eligio
         controller_output_t ctrl_out = car_controller_step(
             k_state.d_est_cm,
             k_state.v_est,
@@ -160,7 +163,8 @@ static void car_control_task(void *pvParameters) {
             .u_motor_pwm = ctrl_out.u_car_percent,
             .error_dist_cm = ctrl_out.error_dist_cm,
             .imu_ready = mpu6050_is_ready() ? 1 : 0,
-            .control_status = (fan_on ? 1 : 0) | (motors_on ? 2 : 0),
+            .control_status = (uint8_t)((fan_on ? 1 : 0) | (motors_on ? 2 : 0) |
+                                        ((car_controller_get_tipo() & 3) << 2)),
             .checksum = 0
         };
 

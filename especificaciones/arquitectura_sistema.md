@@ -5,11 +5,11 @@
 * **Lazo 1 - Actuador Controlado (Ventilador + L298N 24V):** [[especificaciones_ventilador]]
 * **Lazo 1 - Planta Pasiva y Sensor (ESP32 ADC Directo 0-1.65V):** [[especificaciones_compuerta]]
 * **Lazo 2 - Plataforma Móvil (IMU Odometría, Inicio 10cm):** [[especificaciones_carro]]
-* **Estrategias de Control (tres PID en cascada):** [[estrategias_control]]
+* **Estrategias de Control (cascada; lazo 1 con PID, adelanto-atraso o realimentación de estados):** [[estrategias_control]]
 
 ## 1. Descripción General de la Arquitectura
 
-El proyecto tiene una sola variable medida (ángulo $\theta$ del potenciómetro) y dos actuadores (PWM del ventilador y distancia $d_{ref}$ del carro). Se controla con **tres PID en cascada** (ver [[estrategias_control]], sección 2):
+El proyecto tiene una sola variable medida (ángulo $\theta$ del potenciómetro) y dos actuadores (PWM del ventilador y distancia $d_{ref}$ del carro). Se controla con **tres lazos en cascada** (ver [[estrategias_control]], sección 2). El lazo 1 se puede manejar con un PID, un compensador de adelanto-atraso o realimentación de estados por ubicación de polos:
 
 1. **Lazo 1: Control Angular de la Compuerta (Lazo Principal):**
    * **Objetivo:** Regular con alta precisión el ángulo $\theta(t) \in [0^\circ, 90^\circ]$ de la compuerta.

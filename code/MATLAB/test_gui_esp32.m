@@ -40,8 +40,25 @@ tc.verifySubstring(etiqueta(tc, 'min '), 'min 25.0 % | max 90.0 %');
 end
 
 function testComandoArrancaSeguroYCumpleProtocolo(tc)
-% Formato que parsea uart_matlab.c: $CMD,<theta_ref>,<en_motors>,<en_fan>
-tc.verifyEqual(tc.TestData.fig.UserData.lineaCmd(), "$CMD,35.00,0,0");
+% Formato que parsea uart_matlab.c: $CMD,<theta_ref>,<en_motors>,<en_fan>,<ctrl_tipo>
+tc.verifyEqual(tc.TestData.fig.UserData.lineaCmd(), "$CMD,35.00,0,0,1");
+end
+
+function testEligeControladorDelLazo1(tc)
+dd = findall(tc.TestData.fig, 'Type', 'uidropdown');
+dd = dd(strcmp({dd.Value}, 'PID'));
+tc.assertNumElements(dd, 1);
+dd.Value = 'Adelanto-atraso';
+tc.verifyEqual(tc.TestData.fig.UserData.lineaCmd(), "$CMD,35.00,0,0,2");
+dd.Value = 'Realim. estados';
+tc.verifyEqual(tc.TestData.fig.UserData.lineaCmd(), "$CMD,35.00,0,0,3");
+end
+
+function testMuestraControladorDelCarro(tc)
+% status bits 2-3: controlador en uso (2 = adelanto-atraso): 1 + 2*4 = 9 -> ventilador y adelanto-atraso
+tc.TestData.procesar("$TEL,34.50,10.20,0.010,0.050,40.00,-3.00,0.20,9");
+tc.verifySubstring(etiqueta(tc, 'Carro:'), 'Control: Adelanto-atraso');
+tc.verifyEqual(tc.TestData.fig.UserData.lineaCmd(), "$CMD,35.00,0,1,2"); % refleja el estado real
 end
 
 function testCasillasMuestranEstadoRealDelCarro(tc)
@@ -50,7 +67,7 @@ tc.TestData.procesar("$TEL,34.50,10.20,0.010,0.050,40.00,-3.00,0.20,3");
 tc.verifySubstring(etiqueta(tc, 'Carro:'), 'Ventilador encendido, motores encendido');
 chk = findall(tc.TestData.fig, 'Type', 'uicheckbox');
 tc.verifyTrue(all([chk.Value]));
-tc.verifyEqual(tc.TestData.fig.UserData.lineaCmd(), "$CMD,35.00,1,1"); % un reenvio no apagaria nada
+tc.verifyEqual(tc.TestData.fig.UserData.lineaCmd(), "$CMD,35.00,1,1,1"); % un reenvio no apagaria nada
 tc.TestData.procesar("$TEL,34.50,10.20,0.010,0.050,40.00,-3.00,0.20,1");
 tc.verifySubstring(etiqueta(tc, 'Carro:'), 'Ventilador encendido, motores apagado');
 end

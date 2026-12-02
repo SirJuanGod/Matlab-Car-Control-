@@ -22,6 +22,7 @@ typedef struct {
     float    theta_ref_deg;    // Consigna de angulo deseada [deg] (d_ref la calcula el lazo 2 del carro)
     uint8_t  enable_motors;    // 1: Habilitar motores de traccion, 0: Parada segura
     uint8_t  enable_fan;       // 1: Habilitar ventilador, 0: Ventilador apagado
+    uint8_t  ctrl_tipo;        // Controlador del lazo 1: 1 PID, 2 adelanto-atraso, 3 estados; 0 = sin cambio
     uint16_t checksum;         // Suma de comprobacion
 } base_to_car_packet_t;
 
@@ -37,7 +38,7 @@ typedef struct {
     float    u_motor_pwm;      // Esfuerzo de traccion del PID del carro [-100.0 a +100.0 %]
     float    error_dist_cm;    // Error de distancia instantaneo e_d [cm]
     uint8_t  imu_ready;        // 1: IMU calibrada y operativa
-    uint8_t  control_status;   // Actuadores encendidos: bit0 ventilador, bit1 motores
+    uint8_t  control_status;   // bit0 ventilador, bit1 motores encendidos; bits 2-3 controlador del lazo 1 (1-3)
     uint16_t checksum;         // Suma de comprobacion
 } car_to_base_packet_t;
 

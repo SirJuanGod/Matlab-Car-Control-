@@ -1,4 +1,4 @@
-# Estrategias de Control: Compuerta y Plataforma Móvil con PID en Cascada
+# Estrategias de Control: Compuerta y Plataforma Móvil con Control en Cascada
 
 ## Enlaces del Grafo
 
@@ -46,14 +46,14 @@ $$G_{total}(s) = \frac{V_{pot}(s)}{\delta u(s)} = \left(\frac{1}{\tau_{fan}s + 1
 
 ---
 
-## 2. Estrategia: tres PID en cascada
+## 2. Estrategia: tres lazos en cascada
 
-Por requisito del curso, el control usa solo PID (no se permiten LQR, $H_\infty$ ni otros métodos por encima del PID). El problema tiene **una variable medida** ($\theta$) y **dos actuadores** (PWM del ventilador y posición del carro). Por eso se resuelve con tres PID en serie. El lazo que coordina los dos actuadores (lazo 2) es el más lento, para no pelear con los otros dos:
+El control usa métodos de un curso básico de control: PID, compensación de adelanto-atraso y realimentación de estados por ubicación de polos (no se usan LQR, $H_\infty$ ni otros métodos óptimos o robustos). El lazo 1 se puede manejar con cualquiera de los tres (sección 2.1). El problema tiene **una variable medida** ($\theta$) y **dos actuadores** (PWM del ventilador y posición del carro). Por eso se resuelve con tres lazos en serie. El lazo que coordina los dos actuadores (lazo 2) es el más lento, para no pelear con los otros dos:
 
 ```mermaid
 flowchart LR
     R["θ_ref"] --> PF["Prefiltro<br/>1/(0.15 s + 1)"]
-    PF --> L1["Lazo 1<br/>PID de ángulo"]
+    PF --> L1["Lazo 1: ángulo<br/>PID · adelanto-atraso · estados"]
     L1 -- "u_PWM 10–90 %" --> FAN["Ventilador +<br/>compuerta"]
     L1 -- "u_raw (demanda)" --> L2["Lazo 2<br/>PI de punto medio"]
     L2 -- "d_ref" --> L3["Lazo 3<br/>PID de posición"]
@@ -65,11 +65,25 @@ flowchart LR
 
 | Lazo | Entrada → salida | Tipo | Escala de tiempo |
 |---|---|---|---|
-| 1 | $\theta_{ref} - \theta_{meas} \to u_{PWM}$ | PID, D sobre la medida, anti-windup por *back-calculation* | ~1 s (asentamiento a $\pm1^\circ$ en 1.3 s) |
+| 1 | $\theta_{ref} - \theta_{meas} \to u_{PWM}$ | PID, adelanto-atraso o realimentación de estados (`ctrl_tipo`) | ~1 s (asentamiento a $\pm1^\circ$ en 0.9–1.8 s) |
 | 2 | demanda de PWM $\to d_{ref}$ | PI con zona muerta (*mid-ranging*) | varios segundos |
 | 3 | $\hat d - d_{ref} \to u_{car}$ | PID, D sobre la velocidad estimada, banda muerta | ~1 s ($\tau_{63\%} \approx 0.94$ s) |
 
-### 2.1 Lazo 1: PID de ángulo
+### 2.1 Lazo 1: control de ángulo
+
+Tres controladores a elegir con `ctrl_tipo` (`init_parametros.m`, `gui_simulacion`, `gui_esp32`). El diseño completo y la comparación están en el `README.md` (§5.1) y en `diseno_controladores.m`.
+
+| `ctrl_tipo` | Controlador | Diseño | Valores |
+|---|---|---|---|
+| 1 | PID con D filtrada sobre la medida | Sintonía sobre la simulación no lineal | $K_p = 15$, $K_i = 100$, $K_d = 2.5$, $N = 30$ |
+| 2 | Adelanto-atraso + prealimentación $u_{eq}$ | Bode: $\omega_c = 10$ rad/s, $PM = 60^\circ$, atraso con $\beta = 100$ | $444.3\,\dfrac{s+1.719}{s+58.17}\,\dfrac{s+1}{s+0.01}$ |
+| 3 | Realimentación de $[\theta,\ \omega,\ v_{fan}]$ + integrador | Ubicación de polos (Ackermann): $\omega_n = 9$, $\zeta = 0.6$, $-3$, $-8$ | $k = [13.77,\ 7.95,\ 1.52]$, $K_i = 194.4$ |
+
+* **Adelanto-atraso:** el más rápido (asentamiento de 0.9 s a 35°), pero sin integrador: deja error si el ventilador real se aparta del modelo.
+* **Realimentación de estados:** la más robusta ($PM = 76^\circ$ a 60° y 7 cm, frente a $28^\circ$ del PID), algo más lenta (1.8 s).
+* El firmware cambia de controlador en marcha sin salto en el PWM.
+
+#### 2.1.1 PID
 
 $$u_{raw} = K_p\,e + K_i\!\int e\,dt - K_d\,\frac{N s}{s+N}\,\theta_{meas}, \qquad e = \theta_{ref} - \theta_{meas}, \qquad u_{PWM} = \text{sat}_{[10,\,90]}(u_{raw})$$
 
